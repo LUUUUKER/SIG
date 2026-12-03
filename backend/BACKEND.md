@@ -2,7 +2,7 @@
 
 > 维护规则：后端任何文件的新增、删除、改名，以及接口、调用链、数据表、测试的变化，都要**在同一次改动里**更新本文件。状态列如实标注：✅ 已实现 ／ 📝 计划中。测试状态标注：⬜ 未运行 ／ ✅ 通过 ／ ❌ 失败。
 >
-> 最近更新：2026-12-02 · 阶段 0 完成；阶段 2a 完成（表结构、迁移、演示数据；23 项测试通过）；阶段 2b 完成（读取类接口，37 项测试通过）；阶段 2c-1 完成（领域 / 信息源 / 收藏夹增删改查；共 52 项测试通过）。开发命令见 [../docs/DEVELOPMENT.md](../docs/DEVELOPMENT.md)。
+> 最近更新：2026-12-02 · 阶段 0 完成；阶段 2a 完成（表结构、迁移、演示数据；23 项测试通过）；阶段 2b 完成（读取类接口，37 项测试通过）；阶段 2c-1 完成（增删改查，52 项测试通过）；阶段 2c-2 完成（后台更新、活动搜索、演示对话；共 63 项测试通过）。开发命令见 [../docs/DEVELOPMENT.md](../docs/DEVELOPMENT.md)。
 
 ## 1. 概览
 
@@ -37,12 +37,12 @@ backend/
 │  ├─ main.py                 应用入口
 │  ├─ core/                   config.py 配置、clock.py 当前时间、errors.py 业务错误
 │  ├─ db/session.py           Engine、Session 工厂、数据库检查
-│  ├─ api/                    路由：deps、errors、health、domains、sources、feed、articles、collections
+│  ├─ api/                    路由：deps、errors、health、domains、sources、feed、articles、collections、refresh、events、chat
 │  ├─ schemas/                Pydantic 接口模型（camelCase 输出）
-│  ├─ services/               业务逻辑：common、freshness、headlines、feed、articles、domains、sources、collections
+│  ├─ services/               业务逻辑：common、freshness、headlines、feed、articles、domains、sources、collections、refresh、events、chat
 │  ├─ repositories/           查询：domains、sources、articles、analyses、collections、refresh_runs
 │  ├─ models/                 ORM 模型（每个文件一组表）
-│  ├─ demo/                   演示内容（纯数据）与幂等种子写入
+│  ├─ demo/                   演示内容（纯数据）、幂等种子写入、演示采集器
 │  └─ scripts/seed_demo.py    命令行：写入演示数据
 └─ tests/
    ├─ conftest.py             测试库夹具（sig_test，事务回滚）
@@ -58,7 +58,9 @@ backend/
    │  ├─ test_articles_and_collections.py   A5–A8
    │  ├─ test_domains_write.py              DM1–DM5
    │  ├─ test_sources.py                    SR1–SR4
-   │  └─ test_collections_write.py          CL1–CL6
+   │  ├─ test_collections_write.py          CL1–CL6
+   │  ├─ test_refresh.py                    RF1–RF7
+   │  └─ test_events_and_chat.py            EV1–EV2、CH1–CH2
    └─ db/                     需要数据库的测试
       ├─ factories.py         造数据与"期望违反约束"辅助
       ├─ test_database_env.py I1、I2
@@ -73,8 +75,8 @@ backend/
 
 | 文件 | 状态 | 主要函数 / 对象 | 职责 |
 |---|---|---|---|
-| `app/main.py` | ✅ | `create_app()`、`app` | 创建 FastAPI 实例并注册路由；不连数据库 |
-| `app/core/config.py` | ✅ | `Settings`、`get_settings()`、`REPO_ROOT_ENV_FILE` | 读 `DATABASE_URL`（必填）、`TEST_DATABASE_URL`（可选）、`DB_CONNECT_TIMEOUT_SECONDS`（默认 3）；环境变量优先，其次仓库根目录 `.env`；缺必填项立即报错 |
+| `app/main.py` | ✅ | `create_app()`、`lifespan()`、`recover_on_startup()`、`app` | 创建 FastAPI 实例（创建时不连数据库）；lifespan 在启动时把遗留的 running 更新标为失败，数据库不可用时只记日志、不阻止启动 |
+| `app/core/config.py` | ✅ | `Settings`、`get_settings()`、`REPO_ROOT_ENV_FILE` | 读 `DATABASE_URL`（必填）、`TEST_DATABASE_URL`（可选）、`DB_CONNECT_TIMEOUT_SECONDS`（默认 3）、`DEMO_REFRESH_DELAY_SECONDS`（默认 2）；环境变量优先，其次仓库根目录 `.env`；缺必填项立即报错 |
 | `app/db/session.py` | ✅ | `make_engine()`、`get_engine()`、`check_db()`、`make_session_factory()` | Engine（带连接超时、全进程共用）；`check_db` 执行 `SELECT 1` 不抛异常；Session 工厂 `expire_on_commit=False` |
 | `app/api/health.py` | ✅ | `HealthResponse`、`get_db_checker()`、`health()` | `GET /api/health`，数据库检查经 `Depends` 注入 |
 | `app/models/base.py` | ✅ | `Base`、`NAMING_CONVENTION`、`created_at_column()`、`updated_at_column()` | 声明式基类；约束命名规范（迁移中的约束名稳定）；带时区的时间戳列 |
@@ -86,10 +88,10 @@ backend/
 | `app/models/__init__.py` | ✅ | 汇总导出 | 让 Alembic 与测试看到全部表 |
 | `alembic/env.py` | ✅ | `resolve_database_url()`、`run_migrations_online()` | 迁移连接：显式传入的 `sqlalchemy.url`（测试）优先，否则读 app 配置 |
 | `alembic/versions/0001_core_tables.py` | ✅ | `upgrade()`、`downgrade()` | 建 / 删 10 张表与全部约束、索引（autogenerate 后人工审阅） |
-| `app/demo/demo_content.py` | ✅ | `DEFAULT_DOMAINS`、`DEMO_SOURCES`、`build_demo_articles(now)`、`demo_cluster_id()`、`CONTENT_TYPE_CODES` | 纯数据：7 个默认领域（含 AI 分类说明）、8 个演示信息源、17 篇演示文章（与前端 mockData 一致，时间相对 now） |
-| `app/demo/seed.py` | ✅ | `seed_demo()`、`ensure_default_domains()`、`ensure_system_collection()`、`ensure_demo_sources()`、`upsert_demo_articles()`、`SeedSummary` | 幂等写入；`reset` 只刷新未收藏的演示文章；不动用户自建数据与归档状态 |
+| `app/demo/demo_content.py` | ✅ | `DEFAULT_DOMAINS`、`DEMO_SOURCES`、`build_demo_articles(now)`、`build_refresh_articles(now, run_tag)`、`demo_cluster_id()`、`CONTENT_TYPE_CODES` | 纯数据：7 个默认领域（含 AI 分类说明）、8 个演示信息源、17 篇演示文章（与前端 mockData 一致，时间相对 now） |
+| `app/demo/seed.py` | ✅ | `seed_demo()`、`ensure_default_domains()`、`ensure_system_collection()`、`ensure_demo_sources()`、`upsert_demo_articles()`、`write_demo_article()`、`SeedSummary` | 幂等写入；`reset` 只刷新未收藏的演示文章；不动用户自建数据与归档状态 |
 | `app/scripts/seed_demo.py` | ✅ | `main(argv)` | `uv run python -m app.scripts.seed_demo [--reset]`，一个事务内写入并打印摘要 |
-| `app/core/clock.py` | ✅ | `get_now()` | 当前 UTC 时间；作为依赖注入，测试可固定 |
+| `app/core/clock.py` | ✅ | `get_now()`、`Clock`、`get_clock()` | 当前 UTC 时间；`get_clock` 返回可多次调用的时钟，供后台任务在结束时取时间；均可在测试中替换 |
 | `app/core/errors.py` | ✅ | `AppError`、`NotFoundError`、`ConflictError`、`ForbiddenError`、`InvalidInputError` | 业务错误：404 not_found、409 conflict、403 forbidden、422 validation_error（格式正确但违反业务规则） |
 | `app/api/deps.py` | ✅ | `get_db()`、`DbSession`、`Now` | 每请求一个 Session（结束关闭、未提交回滚）；写库的 service 自行 `commit()`，保证响应前已落库 |
 | `app/api/errors.py` | ✅ | `register_error_handlers()`、`error_response()` | 统一 `{"error": {code, message, details?}}`：AppError、422 validation_error（含逐项 loc）、框架 404 not_found、未预料 500 internal_error |
@@ -100,11 +102,16 @@ backend/
 | `app/services/headlines.py` | ✅ | `pick_headlines(articles, now, domain_order)` | 与前端 `lib/headlines.ts` 相同规则，按启用领域顺序 |
 | `app/services/feed.py` | ✅ | `get_feed()`、`list_domains()`、`FeedResult` | 组装信息流：SQL 窗口过滤 → 头版 → 上次成功更新时间 |
 | `app/services/articles.py` | ✅ | `get_article()`、`get_or_create_analysis()`、`AnalysisGenerator`、`DemoAnalysisGenerator`、`get_analysis_generator()` | 文章读取；分析懒生成并缓存（生成器可替换，阶段 3 换 LLM） |
+| `app/services/refresh.py` | ✅ | `Collector`、`SessionScope`、`get_collector()`、`get_session_scope()`、`start_refresh()`、`run_refresh()`、`get_refresh_run()`、`recover_interrupted_runs()`、`INTERRUPTED_MESSAGE` | 发起（已有 running 则返回它；并发时唯一约束兜底）；后台用自己的会话执行采集器，成功写 succeeded / 完成时间 / 新增数，失败先回滚再写 failed 与原因；启动修复 |
+| `app/services/events.py` | ✅ | `search_events()` | 返回 `not_connected`（阶段 5 接入真实来源），不伪造活动 |
+| `app/services/chat.py` | ✅ | `ChatResponder`、`DemoChatResponder`、`get_chat_responder()` | 演示回复（与前端 mockApi 文案一致，标注未连接模型）；阶段 3 换成 LLM |
+| `app/demo/collector.py` | ✅ | `DemoCollector(delay_seconds, sleep)` | 演示采集器：每次新增 3 条（ID 带随机标记，首次收录 = 现在），领域已归档则跳过；模拟耗时 |
+| `app/schemas/refresh.py` · `events.py` · `chat.py` | ✅ | `RefreshRunCreate / Out`、`EventQueryIn`（地点 1–128、范围 1–500 整数、预算 ≥0 或 null、结束不早于开始）、`EventSearchOut`、`ContextRefIn`、`ChatRequestIn`（文本 1–4000）、`ChatReplyOut` | 2c-2 的接口模型 |
 | `app/services/common.py` | ✅ | `commit_or_conflict()`、`apply_order()`、`SORT_ORDER_STEP` | 提交时把并发下漏网的唯一约束冲突转成 409；批量重排校验"恰好全部且不重复"后写 10、20、30… |
 | `app/services/domains.py` | ✅ | `slugify()`、`unique_slug()`、`list_domains()`、`get_domain()`、`create_domain()`、`update_domain()`、`archive_domain()`、`restore_domain()`、`reorder_domains()` | slug：英文名 → 小写连字符，中文名 → `d-` + 6 位随机十六进制，冲突加 -2、-3；创建后不变。归档时解除信息源标签并 `expire_all()`（批量删除不会更新内存中的关系）；恢复不自动加回标签 |
 | `app/services/sources.py` | ✅ | `list_sources()`、`get_source()`、`create_source()`、`update_source()`、`delete_source()`、`resolve_domains()`、`ensure_tagged()` | 规则：general 或至少一个标签；标签必须是存在且启用的领域；url 唯一 |
 | `app/services/collections.py` | ✅ | 读取：`list_collections()`、`list_items()`、`collection_ids_for_article()`、`get_collection()`；写：`create_collection()`、`update_collection()`、`delete_collection()`、`reorder_collections()`、`save_item()`、`update_note()`、`remove_item()`、`set_article_collections()` | 系统文件夹不能改名、不能删（403），可改说明；收藏与取消幂等（重复收藏保留原加入时间）；一次性设定保留已在文件夹的备注与时间 |
-| `app/repositories/*.py` | ✅ | `domains.list_active / list_all / get / list_by_ids / slug_exists / active_name_taken / max_sort_order / remove_tags`、`sources.list_all / get / url_taken`、`collections.name_taken / max_sort_order / list_non_system / list_by_ids / get_item / delete_item / items_for_article`、`articles.list_feed_candidates / get / with_relations`、`analyses.get / insert_if_absent`、`collections.list_with_item_counts / get / list_items / collection_ids_for_article`、`refresh_runs.latest_succeeded_finished_at` | 只写查询；文章一律预加载领域、聚类、原文链接（避免 N+1）；分析写入用 ON CONFLICT DO NOTHING |
+| `app/repositories/*.py` | ✅ | `domains.list_active / list_all / get / list_by_ids / slug_exists / active_name_taken / max_sort_order / remove_tags`、`sources.list_all / get / url_taken`、`collections.name_taken / max_sort_order / list_non_system / list_by_ids / get_item / delete_item / items_for_article`、`articles.list_feed_candidates / get / with_relations`、`analyses.get / insert_if_absent`、`collections.list_with_item_counts / get / list_items / collection_ids_for_article`、`refresh_runs.latest_succeeded_finished_at / get / get_running` | 只写查询；文章一律预加载领域、聚类、原文链接（避免 N+1）；分析写入用 ON CONFLICT DO NOTHING |
 
 ## 4. 数据表（阶段 2a，迁移 `0001`）
 
@@ -155,7 +162,10 @@ backend/
 | PATCH | `/api/collections/{id}/items/{articleId}` | ✅ | `{note}`；不在该文件夹 404 |
 | DELETE | `/api/collections/{id}/items/{articleId}` | ✅ | 取消收藏（幂等）→ 204 |
 
-2c-2 计划（📝）：`POST /api/refresh-runs`、`GET /api/refresh-runs/{id}`、启动时修复残留 running、`POST /api/events/search`、`POST /api/chat`。
+| POST | `/api/refresh-runs` | ✅ | `{trigger?: "auto" \| "manual"}`（默认 manual）；新建 → 202 并加入后台任务；已有 running → 200 返回它 |
+| GET | `/api/refresh-runs/{id}` | ✅ | `RefreshRunOut`（id、status、triggeredBy、startedAt、finishedAt、newArticleCount、errorMessage）；不存在 404 |
+| POST | `/api/events/search` | ✅ | `EventQueryIn` → `{status: "not_connected", query}`；不合法 422 |
+| POST | `/api/chat` | ✅ | `{text, contextRef: {kind, id?, label}}` → `{content, isDemo}`（演示回复） |
 
 ## 6. 调用链
 
@@ -168,11 +178,13 @@ backend/
 7. **归档领域**：`DELETE /api/domains/{id}` → `domains_service.archive_domain(session, id, now)`：取领域（404）→ 已归档则返回（幂等）→ 写 `archived_at` → `domains_repo.remove_tags` → 提交 → `expire_all()` → 204。
 8. **新建信息源**：`POST /api/sources` → Pydantic 校验（名称、http(s) url、kind）→ `sources_service.create_source`：url 重复 → 409 → `resolve_domains`（不存在或已归档 → 422）→ `ensure_tagged`（既不 general 又无标签 → 422）→ 写入 → `commit_or_conflict` → 重新读取（含标签）→ 201。
 9. **"收藏到…"**：`PUT /api/articles/{id}/collections` → `set_article_collections`：文章（404）→ 文件夹去重后全部存在（否则 422）→ 删除不在目标中的收藏、加入新的、保留已有的 → 提交 → 返回当前文件夹 ID。
-10. **数据库测试**：会话开始 `test_database_url` 夹具 → `resolve_test_database_url()`（`TEST_DATABASE_URL` 或把库名换成 `sig_test`）→ `ensure_test_database()`（连不上时提示先启动数据库并失败）→ Alembic 迁移到 head；每个测试 `db_session` 在外层事务中以保存点方式运行，结束回滚。
+10. **后台更新**：`POST /api/refresh-runs` → `start_refresh`（已有 running → 200 返回；否则插入并提交，并发冲突时回滚并返回已有的）→ 新建则 `background_tasks.add_task(run_refresh, run_id, session_scope, collector, clock)` → 202 → 响应发出后：`run_refresh` 用 `session_scope()` 开会话 → `collector.collect(session, clock())`（演示采集器写 3 条）→ 成功：succeeded + 完成时间 + 新增数 → 提交；异常：回滚 → failed + 原因 → 提交。之后 `GET /api/feed` 的 `lastRunAt` 即为完成时间。
+11. **启动修复**：uvicorn 启动 → `lifespan` → `recover_on_startup()` → `recover_interrupted_runs(session, now)`：所有 running → failed（原因"服务重启中断，请重新发起更新"）。BackgroundTasks 只存在于进程内存，进程退出会丢失任务，所以需要这一步。
+12. **数据库测试**：会话开始 `test_database_url` 夹具 → `resolve_test_database_url()`（`TEST_DATABASE_URL` 或把库名换成 `sig_test`）→ `ensure_test_database()`（连不上时提示先启动数据库并失败）→ Alembic 迁移到 head；每个测试 `db_session` 在外层事务中以保存点方式运行，结束回滚。
 
 ## 7. 测试清单
 
-运行：先 `docker compose up -d db`，再 `cd backend && uv run pytest`。不请求数据库夹具的测试（B1–B5、DC1、FR1、HL1–HL4、SC1）不需要数据库。接口测试（A1–A8）用 `tests/api/conftest.py`：在回滚事务中写入演示数据（时间 2026-12-02 19:00 UTC），并覆盖 `get_db` 与 `get_now`。
+运行：先 `docker compose up -d db`，再 `cd backend && uv run pytest`。接口测试的 `client` 还替换了后台会话工厂（复用同一测试会话）、采集器（无等待）和时钟；TestClient 不进入 lifespan，因此不会连接开发库。不请求数据库夹具的测试（B1–B5、DC1、FR1、HL1–HL4、SC1）不需要数据库。接口测试（A1–A8）用 `tests/api/conftest.py`：在回滚事务中写入演示数据（时间 2026-12-02 19:00 UTC），并覆盖 `get_db` 与 `get_now`。
 
 ### 7.1 不需要数据库
 
@@ -239,6 +251,17 @@ backend/
 | CL4 | `tests/api/test_collections_write.py` | 文章同时在临时文件夹与系统文件夹，删除临时文件夹 | 204；文章仍可读；只剩系统文件夹；已删文件夹的文章列表 404 | ✅ 2026-12-02 |
 | CL5 | `tests/api/test_collections_write.py` | 从 {保留, 移除} 设为 {保留, 系统}；含不存在的文件夹；不存在的文章；设为空 | 结果正确且"保留"的备注还在、"移除"已清空；422；404；空列表 | ✅ 2026-12-02 |
 | CL6 | `tests/api/test_collections_write.py` | 重排两个用户文件夹；只传一个 | 顺序为 稍后阅读、乙、甲；422 | ✅ 2026-12-02 |
+| RF1 | `tests/api/test_refresh.py` | 发起 auto 更新并查询 | 202 running（triggeredBy=auto）→ succeeded、新增 3、完成时间 = 当前；信息流 lastRunAt 更新且出现 3 篇新文章 | ✅ 2026-12-02 |
+| RF2 | `tests/api/test_refresh.py` | 已有 running 时再发起 | 200、返回同一条、记录数仍为 1 | ✅ 2026-12-02 |
+| RF3 | `tests/api/test_refresh.py` | 采集器写入一篇后报错 | failed、errorMessage 为原因；文章数不变（已回滚）；lastRunAt 仍为 null | ✅ 2026-12-02 |
+| RF4 | `tests/api/test_refresh.py` | 不存在的 ID / 非 UUID / trigger=cron | 404 / 422 / 422 | ✅ 2026-12-02 |
+| RF5 | `tests/api/test_refresh.py` | 演示采集器连续两次；归档影视后再一次 | 各 3 条且 6 个 ID 不重复；2 条 | ✅ 2026-12-02 |
+| RF6 | `tests/api/test_refresh.py` | 一条 running、一条 succeeded，执行启动修复 | 返回 1；running → failed 且原因正确；succeeded 不变 | ✅ 2026-12-02 |
+| RF7 | `tests/api/test_refresh.py` | 以 `with TestClient(create_app())` 进入 lifespan | 启动修复被调用一次 | ✅ 2026-12-02 |
+| EV1 | `tests/api/test_events_and_chat.py` | 合法条件（地点带空格）；预算 0 | not_connected、地点去空白、无 events 字段；预算返回 0 | ✅ 2026-12-02 |
+| EV2 | `tests/api/test_events_and_chat.py` | 日期反向 / 范围 0、501、1.5 / 预算 -1 / 地点空白 | 全部 422 且带 details | ✅ 2026-12-02 |
+| CH1 | `tests/api/test_events_and_chat.py` | 文章上下文；信息流上下文 | 含「文章 A」与"演示"、isDemo；以"当前关联：…"开头 | ✅ 2026-12-02 |
+| CH2 | `tests/api/test_events_and_chat.py` | 空白文本 / 缺 contextRef / kind=video | 全部 422 | ✅ 2026-12-02 |
 | A8 | `tests/api/test_articles_and_collections.py` | 文章在两个文件夹中 / 不在任何文件夹 / 不存在 | 返回两个 ID / 空列表 / 404 | ✅ 2026-12-02 |
 
 ### 7.4 手动验证（按 docs/DEVELOPMENT.md 第 3 节在开发库执行，2026-12-02 ✅）
@@ -248,6 +271,7 @@ backend/
 | `uv run alembic upgrade head` | 升级到 `0001 (head)` |
 | `seed_demo` 第一次 / 第二次 / `--reset` | 领域 +7、系统文件夹新建、信息源 +8、文章新增 17 → 全部 0 → 刷新 17 |
 | `uvicorn --port 8001` + `curl /api/health` | 200 `{"status":"ok","database":"ok"}` |
+| 2c-2：真实进程中 `POST /api/refresh-runs` → 立即再发一次 → 3 秒后查询；`/api/chat`；`/api/events/search` | 202 running → 第二次 200（同一条仍在跑）→ succeeded、新增 3；信息流 `lastRunAt` 同步更新、文章 16 → 19；演示回复正常；not_connected；启动日志无错误 |
 | 2b：`curl` 开发库上的 `/api/domains`、`/api/feed`、`/analysis`、不存在的文章、`/api/collections` | 7 个领域；16 篇文章、7 条头版、`lastRunAt` 为 null；分析 generator=demo；统一格式 404；只有"稍后阅读"系统文件夹 |
 
 ### 7.5 已知提示

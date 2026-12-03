@@ -14,10 +14,12 @@ whenever they are written. Every article is a demo, not real reporting.
 - CONTENT_TYPE_CODES：前端中文类型 → 数据库代码。/ frontend label → database code.
 - demo_cluster_id(article_id)：由文章 ID 推出固定的事件聚类 ID（uuid5），使重复写入幂等。
 - build_demo_articles(now)：生成全部演示文章。/ build every demo article.
+- build_refresh_articles(now, run_tag)：一次模拟更新新增的 3 条文章（ID 带 run_tag，每次都不同）。
+  The three articles one simulated refresh adds; ids carry run_tag so every run is new.
 """
 
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 
 CONTENT_TYPE_CODES = {"新闻": "news", "精选文章": "curated", "名人动态": "people"}
@@ -254,3 +256,31 @@ def build_demo_articles(now: datetime) -> list[DemoArticle]:
     if now.tzinfo is None:
         raise ValueError("now must be timezone-aware")
     return [_seed_to_article(seed, now) for seed in (*_NEWS_SEEDS, *_PEOPLE_SEEDS, *_CURATED_SEEDS)]
+
+
+_REFRESH_SEED_TEMPLATES: tuple[tuple[str, str, str, int, str, str, str], ...] = (
+    # (key, domain_slug, title, importance, publisher, url, source_url)
+    ("finance", "finance", "看懂一份财报，先找到真正的收入来源", 6, "相关参考资料", "https://www.investor.gov/", "https://www.investor.gov/"),
+    ("sports", "sports", "当比赛结束，哪些细节值得重新回看？", 5, "NBA Stats", "https://www.nba.com/stats", "https://www.nba.com/stats"),
+    ("film", "film", "声音、节奏与剪辑，如何共同塑造一场戏？", 7, "BFI", "https://www.bfi.org.uk/", "https://www.bfi.org.uk/"),
+)
+
+
+def build_refresh_articles(now: datetime, run_tag: str) -> list[DemoArticle]:
+    """
+    模拟更新的新内容 / Articles added by one simulated refresh.
+    输入 / Input: now（带时区）、run_tag（本次更新的短标记，用来生成不重复的 ID）。
+    输出 / Output: 3 条新闻：发布于 30 分钟前，首次收录时间 = now（因此带「新」标记）。
+                   Three news items published 30 minutes ago and first seen now (so they show "new").
+    """
+    if now.tzinfo is None:
+        raise ValueError("now must be timezone-aware")
+    articles = []
+    for key, domain_slug, title, importance, publisher, url, source_url in _REFRESH_SEED_TEMPLATES:
+        seed = _ArticleSeed(
+            f"refresh-{run_tag}-{key}", domain_slug, "新闻", title,
+            "更新演示 · 本条由演示采集器加入，用来展示「新」标记与\"有 N 条新内容\"提示。",
+            _DEMO_KEY_POINTS, 0.5, importance, 5, publisher, url, source_url,
+        )
+        articles.append(replace(_seed_to_article(seed, now), first_seen_at=now))
+    return articles

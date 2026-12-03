@@ -14,6 +14,7 @@ while saved demo articles and anything the user created stay untouched.
 - ensure_system_collection(session, summary)：确保存在唯一的系统文件夹。
 - ensure_demo_sources(session, domains_by_slug, summary)：补齐演示信息源及其领域标签。
 - upsert_demo_articles(session, demo_articles, domains_by_slug, sources_by_url, reset, summary)：写入演示文章。
+- write_demo_article(session, demo_article, domain, sources_by_url)：写入一篇（演示采集器也复用）。/ write one (reused by the demo collector).
 """
 
 from dataclasses import dataclass
@@ -124,7 +125,7 @@ def ensure_demo_sources(
     return existing
 
 
-def _write_article(
+def write_demo_article(
     session: Session,
     demo_article: DemoArticle,
     domain: Domain,
@@ -211,7 +212,7 @@ def upsert_demo_articles(
             summary.articles_replaced += 1
         else:
             summary.articles_inserted += 1  # 步骤 4 / Step 4
-        _write_article(session, demo_article, domain, sources_by_url)
+        write_demo_article(session, demo_article, domain, sources_by_url)
     session.flush()
 
 

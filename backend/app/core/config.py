@@ -33,6 +33,8 @@ class Settings(BaseSettings):
       Optional test database URL; tests default to sig_test on the same server.
     - db_connect_timeout_seconds：连接数据库的最长等待秒数，默认 3，防止健康检查被卡住。
       Max seconds to wait when connecting, default 3.
+    - demo_refresh_delay_seconds：演示采集器模拟的耗时秒数，默认 2（测试设为 0）。
+      Simulated duration of the demo collector, default 2 (0 in tests).
 
     读取顺序 / Precedence: 环境变量 > 仓库根目录 .env（文件不存在时忽略）。
     Environment variables win over the repo-root .env (ignored when missing).
@@ -43,6 +45,7 @@ class Settings(BaseSettings):
     database_url: str
     test_database_url: str | None = None
     db_connect_timeout_seconds: int = 3
+    demo_refresh_delay_seconds: float = 2.0
 
 
 @lru_cache

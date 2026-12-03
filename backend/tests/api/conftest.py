@@ -1,16 +1,23 @@
 """
 概览 / Overview
 ---------------
-接口测试夹具：在回滚事务中写入演示数据，固定"当前时间"，并把应用的 get_db / get_now 依赖替换掉。
+接口测试夹具：在回滚事务中写入演示数据，固定"当前时间"，并替换应用的依赖：数据库会话、当前时间、
+后台任务用的会话工厂（复用同一测试会话）、采集器（无等待）、时钟。
 API fixtures: seed demo data inside the rolled-back transaction, pin "now", and override the app's
-get_db / get_now dependencies.
+dependencies: session, now, the background session scope (reusing the test session), the collector
+(no delay) and the clock.
 
 包含 / Contents
 - FIXED_NOW：接口测试统一使用的当前时间（与种子写入时间相同）。/ the pinned current time.
+- test_session_scope(session)：把测试会话包装成"可用 with、但退出时不关闭"的工厂。
+  Wrap the test session as a `with`-able factory that does not close it.
 - seeded_session：已写入演示数据的 db_session。/ db_session with demo data.
-- client：依赖已替换的 TestClient。/ TestClient with overridden dependencies.
+- client：依赖已替换的 TestClient（不进入 lifespan，因此不会连接开发库）。
+  TestClient with overrides; lifespan is not entered, so the dev database is never touched.
 """
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime
 
 import pytest
@@ -18,11 +25,26 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_db
-from app.core.clock import get_now
+from app.core.clock import get_clock, get_now
+from app.demo.collector import DemoCollector
 from app.demo.seed import seed_demo
 from app.main import create_app
+from app.services.refresh import SessionScope, get_collector, get_session_scope
 
 FIXED_NOW = datetime(2026, 12, 2, 19, 0, tzinfo=UTC)
+
+
+def test_session_scope(session: Session) -> SessionScope:
+    """测试会话工厂 / Session scope reusing the test session."""
+
+    @contextmanager
+    def scope() -> Iterator[Session]:
+        yield session
+
+    return scope
+
+
+test_session_scope.__test__ = False  # 不是测试函数 / not a test
 
 
 @pytest.fixture
@@ -36,9 +58,12 @@ def seeded_session(db_session: Session) -> Session:
 def client(seeded_session: Session) -> TestClient:
     """
     测试客户端 / Test client.
-    步骤 / Steps: 1. 新建应用。2. get_db 返回测试 Session，get_now 返回 FIXED_NOW。
+    步骤 / Steps: 1. 新建应用。2. 替换会话、时间、后台会话工厂、采集器与时钟。
     """
     application = create_app()  # 步骤 1 / Step 1
     application.dependency_overrides[get_db] = lambda: seeded_session  # 步骤 2 / Step 2
     application.dependency_overrides[get_now] = lambda: FIXED_NOW
+    application.dependency_overrides[get_session_scope] = lambda: test_session_scope(seeded_session)
+    application.dependency_overrides[get_collector] = lambda: DemoCollector(delay_seconds=0)
+    application.dependency_overrides[get_clock] = lambda: (lambda: FIXED_NOW)
     return TestClient(application)
