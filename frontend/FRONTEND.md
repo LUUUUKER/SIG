@@ -54,7 +54,7 @@ features/（页面与业务） → components/（通用界面） → state/（�
 frontend/
 ├─ FRONTEND.md               本文档
 ├─ index.html                HTML 外壳（lang=zh-CN，标题 SIG）
-├─ vite.config.ts            Vite 与 Vitest 配置；/api 代理到 127.0.0.1:8000；themeBootPlugin 把 bootTheme 内联进 <head>
+├─ vite.config.ts            Vite 与 Vitest 配置；/api 代理到 127.0.0.1:8001；themeBootPlugin 把 bootTheme 内联进 <head>
 ├─ playwright.config.ts      端到端配置：desktop-chromium 跑 smoke / themeBoot；desktop-1440 / 1920 / 1024、tablet-768、mobile-390 五个项目跑 visual.spec.ts
 ├─ e2e/                      Playwright 测试
 │  ├─ smoke.spec.ts          F2

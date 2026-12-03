@@ -11,14 +11,27 @@ Database connection layer: create the SQLAlchemy Engine and check whether the da
   Build and cache the single process-wide Engine from settings.
 - check_db(engine)：执行 SELECT 1，能连上返回 True，否则返回 False（不抛异常）。
   Run SELECT 1; return True when reachable, False otherwise (never raises).
+- make_session_factory(engine)：创建 Session 工厂（提交后对象不失效，便于提交后继续读取）。
+  Build a Session factory whose objects stay usable after commit.
 """
 
 from functools import lru_cache
 
 from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.config import get_settings
+
+
+def make_session_factory(engine: Engine) -> sessionmaker[Session]:
+    """
+    Session 工厂 / Session factory.
+    输入 / Input: engine。
+    输出 / Output: sessionmaker；expire_on_commit=False，提交后仍可读取对象字段。
+                   A sessionmaker with expire_on_commit=False.
+    """
+    return sessionmaker(bind=engine, expire_on_commit=False)
 
 
 def make_engine(database_url: str, connect_timeout_seconds: int = 3) -> Engine:

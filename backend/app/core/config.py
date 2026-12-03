@@ -1,20 +1,25 @@
 """
 概览 / Overview
 ---------------
-后端配置：从环境变量读取运行参数，集中校验，缺失必填项时在启动阶段立即报错。
-Backend settings: read runtime parameters from environment variables, validate them in one place,
-and fail fast at startup when a required value is missing.
+后端配置：从环境变量（以及仓库根目录的 .env 文件）读取运行参数，集中校验，缺失必填项时在启动阶段立即报错。
+Backend settings: read runtime parameters from environment variables (and the repo-root .env file),
+validate them in one place, and fail fast at startup when a required value is missing.
 
 包含 / Contents
-- Settings：配置模型（数据库连接串、连接超时）。
-  Settings: configuration model (database URL, connect timeout).
+- REPO_ROOT_ENV_FILE：仓库根目录 .env 的绝对路径（与运行目录无关）。/ absolute path of the repo-root .env.
+- Settings：配置模型（数据库连接串、测试库连接串、连接超时）。
+  Settings: configuration model (database URL, test database URL, connect timeout).
 - get_settings()：读取并缓存一份 Settings，整个进程共用。
   get_settings(): build and cache a single Settings instance for the process.
 """
 
 from functools import lru_cache
+from pathlib import Path
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+# backend/app/core/config.py → parents[3] 是仓库根目录 / parents[3] is the repo root.
+REPO_ROOT_ENV_FILE = Path(__file__).resolve().parents[3] / ".env"
 
 
 class Settings(BaseSettings):
@@ -22,18 +27,21 @@ class Settings(BaseSettings):
     运行配置 / Runtime configuration.
 
     字段 / Fields
-    - database_url：必填。SQLAlchemy 连接串，例如 postgresql+psycopg://user:pass@db:5432/sig。
-      Required. SQLAlchemy URL, e.g. postgresql+psycopg://user:pass@db:5432/sig.
+    - database_url：必填。SQLAlchemy 连接串，例如 postgresql+psycopg://user:pass@localhost:5433/sig。
+      Required. SQLAlchemy URL.
+    - test_database_url：可选。测试库连接串；为空时测试使用同一服务器上的 sig_test 库。
+      Optional test database URL; tests default to sig_test on the same server.
     - db_connect_timeout_seconds：连接数据库的最长等待秒数，默认 3，防止健康检查被卡住。
-      Max seconds to wait when connecting, default 3, so health checks never hang.
+      Max seconds to wait when connecting, default 3.
 
-    环境变量名与字段同名、不区分大小写（DATABASE_URL → database_url）。
-    Environment variable names match field names case-insensitively (DATABASE_URL → database_url).
+    读取顺序 / Precedence: 环境变量 > 仓库根目录 .env（文件不存在时忽略）。
+    Environment variables win over the repo-root .env (ignored when missing).
     """
 
-    model_config = SettingsConfigDict(extra="ignore")
+    model_config = SettingsConfigDict(env_file=REPO_ROOT_ENV_FILE, extra="ignore")
 
     database_url: str
+    test_database_url: str | None = None
     db_connect_timeout_seconds: int = 3
 
 
@@ -42,7 +50,7 @@ def get_settings() -> Settings:
     """
     获取全局配置 / Get the process-wide settings.
 
-    输入 / Input: 无，读取环境变量。/ none; reads environment variables.
+    输入 / Input: 无，读取环境变量与 .env。/ none; reads the environment and .env.
     输出 / Output: Settings 实例；首次调用后缓存。/ a Settings instance, cached after the first call.
     异常 / Raises: 缺少 DATABASE_URL 时抛出 pydantic.ValidationError。
                    pydantic.ValidationError when DATABASE_URL is missing.

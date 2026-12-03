@@ -6,8 +6,8 @@
 包含 / Contents
 - test_settings_reads_database_url_from_env (B3)：从环境变量读到 DATABASE_URL，超时用默认值。
   DATABASE_URL is read from the environment; timeout falls back to its default.
-- test_settings_requires_database_url (B4)：缺少 DATABASE_URL 时立即抛 ValidationError。
-  Missing DATABASE_URL raises ValidationError immediately.
+- test_settings_requires_database_url (B4)：环境变量与 .env 都没有 DATABASE_URL 时立即抛 ValidationError。
+  Missing DATABASE_URL (in both the environment and .env) raises ValidationError immediately.
 """
 
 import pytest
@@ -33,5 +33,6 @@ def test_settings_requires_database_url(monkeypatch: pytest.MonkeyPatch) -> None
     """B4：没有 DATABASE_URL 时启动即报错。/ No DATABASE_URL → fail fast."""
     monkeypatch.delenv("DATABASE_URL", raising=False)
 
+    # 不读取仓库根目录 .env，模拟"环境里完全没有配置"。/ Skip the repo .env to simulate no config at all.
     with pytest.raises(ValidationError):
-        Settings()
+        Settings(_env_file=None)
