@@ -1,0 +1,54 @@
+"""
+概览 / Overview
+---------------
+文章查询。查询时一并预加载领域、事件聚类与原文链接，避免序列化时逐条再查数据库（N+1 问题）。
+Article queries. Domain, event cluster and links are eager-loaded so serialization never triggers one
+extra query per article (the N+1 problem).
+
+包含 / Contents
+- with_relations()：预加载选项。/ eager-loading options.
+- list_feed_candidates(session, window_start, window_end)：信息流候选——窗口内的新闻与名人动态 + 全部精选文章，
+  排除已归档领域，按发布时间倒序。/ feed candidates, newest first, archived domains excluded.
+- get(session, article_id)：按 ID 取文章（含关系），不存在返回 None。/ one article or None.
+"""
+
+from datetime import datetime
+
+from sqlalchemy import and_, or_, select
+from sqlalchemy.orm import Session, joinedload, selectinload
+from sqlalchemy.orm.interfaces import LoaderOption
+
+from app.models import Article, Domain
+
+
+def with_relations() -> list[LoaderOption]:
+    """预加载领域、聚类（一对一，用 JOIN）与原文链接（一对多，单独一次 IN 查询）。"""
+    return [joinedload(Article.domain), joinedload(Article.event_cluster), selectinload(Article.sources)]
+
+
+def list_feed_candidates(session: Session, window_start: datetime, window_end: datetime) -> list[Article]:
+    """
+    信息流候选 / Feed candidates.
+    输入 / Input: window_start、window_end —— 新闻与名人动态的发布时间范围（含两端）。
+    输出 / Output: 文章列表（发布时间倒序，同一时间按 ID 稳定排序）。/ newest first, stable by id.
+    """
+    time_bound = and_(
+        Article.content_type.in_(("news", "people")),
+        Article.published_at >= window_start,
+        Article.published_at <= window_end,
+    )
+    statement = (
+        select(Article)
+        .join(Domain, Article.domain_id == Domain.id)
+        .where(Domain.archived_at.is_(None))
+        .where(or_(Article.content_type == "curated", time_bound))
+        .options(*with_relations())
+        .order_by(Article.published_at.desc(), Article.id)
+    )
+    return list(session.scalars(statement).unique())
+
+
+def get(session: Session, article_id: str) -> Article | None:
+    """按 ID 取文章 / Get an article by id, with relations, or None."""
+    statement = select(Article).where(Article.id == article_id).options(*with_relations())
+    return session.scalars(statement).unique().one_or_none()

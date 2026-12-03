@@ -13,6 +13,8 @@ Database connection layer: create the SQLAlchemy Engine and check whether the da
   Run SELECT 1; return True when reachable, False otherwise (never raises).
 - make_session_factory(engine)：创建 Session 工厂（提交后对象不失效，便于提交后继续读取）。
   Build a Session factory whose objects stay usable after commit.
+- get_session_factory()：基于全局 Engine 的 Session 工厂，全进程缓存一份。
+  Process-wide cached Session factory over the global Engine.
 """
 
 from functools import lru_cache
@@ -87,3 +89,12 @@ def check_db(engine: Engine) -> bool:
         return True
     except SQLAlchemyError:  # 步骤 3 / Step 3
         return False
+
+
+@lru_cache
+def get_session_factory() -> sessionmaker[Session]:
+    """
+    全局 Session 工厂 / Process-wide Session factory.
+    输出 / Output: 绑定 get_engine() 的 sessionmaker，首次调用后缓存。/ cached sessionmaker over get_engine().
+    """
+    return make_session_factory(get_engine())

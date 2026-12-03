@@ -9,15 +9,17 @@ deleted, so saves are permanent.
 
 包含 / Contents
 - Collection：collections 表；名称唯一；最多一个系统文件夹（部分唯一索引 uq_collections_single_system）。
-- CollectionItem：collection_items 表；(collection_id, article_id) 复合主键；可写备注 note。
+- CollectionItem：collection_items 表；(collection_id, article_id) 复合主键；可写备注 note；
+  article 关系用于读取收藏的文章（只读取，不级联删除）。/ article relationship for reading saved articles.
 """
 
 import uuid
 from datetime import datetime
 
 from sqlalchemy import Boolean, ForeignKey, Index, Integer, String, Text, Uuid, text
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from app.models.article import Article
 from app.models.base import Base, created_at_column, updated_at_column
 
 SYSTEM_COLLECTION_NAME = "稍后阅读"
@@ -51,3 +53,5 @@ class CollectionItem(Base):
     article_id: Mapped[str] = mapped_column(ForeignKey("articles.id", ondelete="RESTRICT"), primary_key=True)
     added_at: Mapped[datetime] = created_at_column()
     note: Mapped[str] = mapped_column(Text, default="", server_default="")
+
+    article: Mapped[Article] = relationship()
