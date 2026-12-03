@@ -1,7 +1,7 @@
 /**
  * 概览 / Overview
- * 页面集成测试 P1–P8：真实路由 + 全新 mock API，覆盖首页、内容类型、领域页、文章详情、稍后阅读、活动页、
- * 404 与"与 sig 深聊"。
+ * 页面集成测试 P1–P9：真实路由 + 全新 mock API，覆盖首页、内容类型、领域页、文章详情、稍后阅读、活动页、
+ * 404、"与 sig 深聊"与管理页入口（P9，2e-1）。
  * Page integration tests P1–P8 with the real router and a fresh mock API: home, content types,
  * domains, article detail, saved, events, 404 and "discuss with sig".
  */
@@ -132,6 +132,28 @@ describe('pages', () => {
 
     renderApp('/domain/no-such-domain')
     expect(await screen.findByRole('heading', { name: '页面不存在' })).toBeInTheDocument()
+  })
+
+  it('P9: the sidebar opens 信息源与领域, /manage redirects to domains, and the tabs switch sub-pages', async () => {
+    const user = userEvent.setup()
+    const { router } = renderApp('/')
+
+    await user.click(screen.getByRole('link', { name: '信息源与领域' }))
+
+    await waitFor(() => expect(router.state.location.pathname).toBe('/manage/domains'))
+    expect(screen.getByRole('heading', { level: 1, name: '信息源与领域' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '信息源与领域' })).toHaveAttribute('aria-current', 'page')
+    const tabs = screen.getByRole('navigation', { name: '管理分类' })
+    expect(within(tabs).getByRole('link', { name: '领域' })).toHaveAttribute('aria-current', 'page')
+    expect(await screen.findByRole('table', { name: '启用的领域' })).toBeInTheDocument()
+    expect(uiStore.getState().readingContext.label).toBe('信息源与领域')
+
+    await user.click(within(tabs).getByRole('link', { name: '信息源' }))
+
+    expect(router.state.location.pathname).toBe('/manage/sources')
+    expect(within(tabs).getByRole('link', { name: '信息源' })).toHaveAttribute('aria-current', 'page')
+    expect(screen.getByText('信息源管理将在下一步（阶段 2e-2）加入。')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '信息源与领域' })).toHaveAttribute('aria-current', 'page')
   })
 
   it('P8: "与 sig 深聊" opens the article, shows the assistant and focuses the input', async () => {

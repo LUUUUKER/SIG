@@ -1,6 +1,6 @@
 /**
  * 概览 / Overview
- * 集成测试 IN1–IN7（2d-2）：前端 http 模式 + 真实后端 + sig_e2e 库（每次运行整库重建并写入演示数据）。
+ * 集成测试 IN1–IN8（2d-2；IN8 领域管理为 2e-1）：前端 http 模式 + 真实后端 + sig_e2e 库（每次运行整库重建并写入演示数据）。
  * 证明页面的数据确实来自后端，而且写操作（收藏、更新）真的落进了数据库。用例按顺序执行；会改数据的
  * IN4 自己还原，IN5 新增的 3 条放在后面且不影响 IN6、IN7。
  * Integration tests IN1–IN7: http-mode frontend, real backend, freshly recreated sig_e2e. They prove the
@@ -10,7 +10,7 @@
  * 包含 / Contents
  * - DEFAULT_DOMAIN_NAMES：后端默认七领域的名称与顺序。/ the backend's default domains in order.
  * - articleCards(page)：列表卡片（通过收藏按钮定位）。/ article cards located via their save buttons.
- * - IN1–IN7。
+ * - IN1–IN8。
  */
 import { expect, test, type Locator, type Page } from '@playwright/test'
 
@@ -133,4 +133,32 @@ test('IN7: event search goes to the backend and reports that it is not connected
 
   expect((await searchResponse).status()).toBe(200)
   await expect(page.getByText(/活动搜索尚未接入真实数据源/)).toBeVisible()
+})
+
+test('IN8: domain management persists on the backend and drives the sidebar', async ({ page }) => {
+  const domainsNav = page.getByRole('navigation', { name: 'DOMAINS' })
+  await page.goto('/manage/domains')
+  await expect(page.getByRole('table', { name: '启用的领域' })).toBeVisible()
+
+  await page.getByRole('button', { name: '新建领域' }).click()
+  const form = page.getByRole('form', { name: '新建领域' })
+  await form.getByLabel('名称').fill('Board Games')
+  await form.getByLabel('说明').fill('桌游与策略游戏')
+  await form.getByRole('button', { name: '创建' }).click()
+  await expect(page.getByRole('cell', { name: 'board-games' })).toBeVisible()
+  await expect(domainsNav.getByRole('link', { name: 'Board Games' })).toBeVisible()
+
+  await page.reload() // 存在后端数据库 / persisted on the backend
+  await expect(page.getByRole('cell', { name: 'board-games' })).toBeVisible()
+
+  await page.getByRole('button', { name: '归档「Board Games」' }).click()
+  await expect(domainsNav.getByRole('link', { name: 'Board Games' })).toHaveCount(0)
+  await page.reload()
+  await expect(page.getByText('已归档（1）')).toBeVisible()
+  await expect(domainsNav.getByRole('link', { name: 'Board Games' })).toHaveCount(0)
+
+  await page.getByText('已归档（1）').click()
+  await page.getByRole('button', { name: '恢复「Board Games」' }).click()
+  await expect(domainsNav.getByRole('link', { name: 'Board Games' })).toBeVisible()
+  await expect(page.getByText(/^已归档（/)).toHaveCount(0)
 })

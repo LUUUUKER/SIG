@@ -1,6 +1,7 @@
 /**
  * 概览 / Overview
- * 演示 API 测试 S1–S6：信息流过滤、系统文件夹收藏、模拟更新、活动搜索、演示对话、找不到的对象。
+ * 演示 API 测试 S1–S6、S20–S21：信息流过滤、系统文件夹收藏、模拟更新、活动搜索、演示对话、找不到的对象；
+ * 领域管理（新建、修改、重排、归档、恢复，2e-1）。
  * Tests S1–S6 for the mock API: feed filtering, saving to the system folder, simulated refresh, events,
  * chat, not-found.
  */
@@ -111,6 +112,67 @@ describe('mockApi refresh', () => {
     expect(finished.status).toBe('failed')
     expect(finished.errorMessage).toBeTruthy()
     expect((await api.getFeed()).lastRunAt).toBe(before.lastRunAt)
+  })
+})
+
+describe('mockApi domain management', () => {
+  it('S20: creates domains with generated slugs at the end, and rejects duplicate or invalid names', async () => {
+    const api = makeApi()
+
+    const games = await api.createDomain({ name: 'Board Games!', mark: '♟', description: '桌游' })
+    expect(games).toMatchObject({ slug: 'board-games', name: 'Board Games!', archivedAt: null })
+    const chinese = await api.createDomain({ name: ' 游戏 ', mark: '◇', description: '' })
+    expect(chinese.name).toBe('游戏')
+    expect(chinese.slug).toMatch(/^d-[0-9a-f]{6}$/)
+    expect((await api.getDomains()).map((domain) => domain.slug).slice(-2)).toEqual(['board-games', chinese.slug])
+
+    await expect(api.createDomain({ name: 'AI', mark: '◇', description: '' })).rejects.toMatchObject({
+      status: 409,
+      code: 'conflict',
+    })
+    await expect(api.createDomain({ name: '  ', mark: '◇', description: '' })).rejects.toMatchObject({ status: 422 })
+  })
+
+  it('S21: updates, reorders, archives (hiding articles) and restores domains with backend-like rules', async () => {
+    const api = makeApi()
+    const [ai, tech] = await api.getDomains()
+
+    const renamed = await api.updateDomain(ai.id, { name: '人工智能' })
+    expect(renamed).toMatchObject({ slug: 'ai', name: '人工智能', mark: ai.mark })
+    expect((await api.getArticle('news-ai-agents')).domain.name).toBe('人工智能')
+    await expect(api.updateDomain(ai.id, { name: tech.name })).rejects.toMatchObject({ status: 409 })
+    await expect(api.updateDomain('missing', { name: 'x' })).rejects.toBeInstanceOf(NotFoundError)
+
+    const ids = (await api.getDomains()).map((domain) => domain.id)
+    const reversed = [...ids].reverse()
+    expect((await api.reorderDomains(reversed)).map((domain) => domain.id)).toEqual(reversed)
+    await expect(api.reorderDomains(ids.slice(1))).rejects.toMatchObject({ status: 422 })
+    await expect(api.reorderDomains([...ids, ids[0]])).rejects.toMatchObject({ status: 422 })
+
+    await api.archiveDomain(ai.id)
+    await api.archiveDomain(ai.id) // 幂等 / idempotent
+    expect((await api.getDomains()).some((domain) => domain.id === ai.id)).toBe(false)
+    const all = await api.listAllDomains()
+    expect(all[all.length - 1]).toMatchObject({ id: ai.id })
+    expect(all[all.length - 1].archivedAt).not.toBeNull()
+    const feed = await api.getFeed()
+    expect(feed.articles.some((article) => article.domain.slug === 'ai')).toBe(false)
+    expect(feed.headlines.some((article) => article.domain.slug === 'ai')).toBe(false)
+
+    await api.createDomain({ name: '人工智能', mark: '◇', description: '' })
+    await expect(api.restoreDomain(ai.id)).rejects.toMatchObject({ status: 409 })
+  })
+
+  it('S21: restoring brings the domain and its articles back', async () => {
+    const api = makeApi()
+    const sports = (await api.getDomains()).find((domain) => domain.slug === 'sports')!
+
+    await api.archiveDomain(sports.id)
+    const restored = await api.restoreDomain(sports.id)
+
+    expect(restored.archivedAt).toBeNull()
+    expect((await api.getDomains()).map((domain) => domain.slug)).toContain('sports')
+    expect((await api.getFeed()).articles.some((article) => article.domain.slug === 'sports')).toBe(true)
   })
 })
 

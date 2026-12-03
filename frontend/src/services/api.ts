@@ -23,6 +23,8 @@ import type {
   ChatRequest,
   Collection,
   CollectionItem,
+  DomainChanges,
+  DomainDraft,
   DomainInfo,
   EventQuery,
   EventSearchResult,
@@ -34,6 +36,18 @@ import type {
 export interface SigApi {
   /** 启用中的领域，按显示顺序。/ Active domains in display order. */
   getDomains(): Promise<DomainInfo[]>
+  /** 全部领域：启用的按顺序在前，已归档的在后（管理页用）。/ All domains, archived last (management). */
+  listAllDomains(): Promise<DomainInfo[]>
+  /** 新建领域（slug 由服务端生成，排在最后）；启用领域重名 → 409。/ Create; duplicate active name → 409. */
+  createDomain(draft: DomainDraft): Promise<DomainInfo>
+  /** 修改领域（只改传入字段，slug 不变）。/ Partial update; the slug never changes. */
+  updateDomain(domainId: string, changes: DomainChanges): Promise<DomainInfo>
+  /** 归档（删除）领域：隐藏领域及其文章，解除信息源上的该标签（幂等）。/ Archive (idempotent). */
+  archiveDomain(domainId: string): Promise<void>
+  /** 恢复已归档领域（标签不自动恢复）；名称已被占用 → 409。/ Restore; name taken → 409. */
+  restoreDomain(domainId: string): Promise<DomainInfo>
+  /** 重排启用领域：ids 必须恰好是全部启用领域。/ Reorder; ids must be exactly the active domains. */
+  reorderDomains(orderedIds: string[]): Promise<DomainInfo[]>
   /** 当前信息流：新闻与名人动态限 24h，精选文章不限；附头版。/ Current feed with headlines. */
   getFeed(): Promise<Feed>
   /** 单篇文章（含已超出 24h 的收藏）；不存在抛 NotFoundError。/ One article; NotFoundError if missing. */

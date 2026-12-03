@@ -14,15 +14,22 @@
  *   数据层不依赖状态层。/ Optimistic save/unsave with rollback; toasts live in the feature layer.
  * - useStartRefresh()、useRefreshRun(runId)：发起更新（带 auto / manual）与轮询状态。/ start and poll a refresh.
  * - useEventSearch(query)：活动搜索（query 为 null 时不请求）。/ event search, disabled when null.
+ * - useAllDomains()、useDomainMutations()（2e-1）：管理页读取全部领域（含已归档），以及新建 / 修改 / 归档 /
+ *   恢复 / 重排。成功后刷新所有受领域影响的数据：左栏领域、全部领域、信息流、文章详情、收藏列表（文章里带领域名）。
+ *   不做乐观更新：管理操作以服务器结果为准；提示条由界面层负责。
+ *   Management reads (including archived) and domain mutations. On success they refresh everything a domain
+ *   change can affect. No optimistic updates; toasts live in the feature layer.
+ * - 内部 / Internal: invalidateDomainData(queryClient)。
  */
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { useApi } from './apiContext'
-import type { Article, CollectionItem, EventQuery, RefreshTrigger } from './types'
+import type { Article, CollectionItem, DomainChanges, DomainDraft, EventQuery, RefreshTrigger } from './types'
 
 export const REFRESH_POLL_MS = 1_000
 
 export const queryKeys = {
   domains: ['domains'] as const,
+  domainsAll: ['domainsAll'] as const,
   feed: ['feed'] as const,
   article: (articleId: string) => ['article', articleId] as const,
   analysis: (articleId: string) => ['analysis', articleId] as const,
@@ -36,6 +43,49 @@ export const queryKeys = {
 export function useDomains() {
   const api = useApi()
   return useQuery({ queryKey: queryKeys.domains, queryFn: () => api.getDomains() })
+}
+
+/** 全部领域（启用在前、已归档在后，管理页用）/ All domains, archived last, for the management page. */
+export function useAllDomains() {
+  const api = useApi()
+  return useQuery({ queryKey: queryKeys.domainsAll, queryFn: () => api.listAllDomains() })
+}
+
+/**
+ * 刷新受领域变化影响的数据 / Refresh data a domain change can affect.
+ * 不等待完成，避免推迟调用方的提示条。/ Not awaited, so callers' toasts are not delayed.
+ */
+function invalidateDomainData(queryClient: QueryClient): void {
+  const affectedKeys = [queryKeys.domains, queryKeys.domainsAll, queryKeys.feed, ['article'], ['collectionItems']]
+  for (const queryKey of affectedKeys) void queryClient.invalidateQueries({ queryKey })
+}
+
+interface UpdateDomainVariables {
+  domainId: string
+  changes: DomainChanges
+}
+
+/**
+ * 领域管理操作 / Domain mutations.
+ * 输出 / Output: { create, update, archive, restore, reorder }，均为 useMutation；成功后 invalidateDomainData。
+ * 调用 / Usage: create.mutateAsync(draft)、update.mutateAsync({ domainId, changes })、archive.mutate(id)、
+ *               restore.mutate(id)、reorder.mutate(orderedIds)。
+ */
+export function useDomainMutations() {
+  const api = useApi()
+  const queryClient = useQueryClient()
+  const onSuccess = () => invalidateDomainData(queryClient)
+
+  return {
+    create: useMutation({ mutationFn: (draft: DomainDraft) => api.createDomain(draft), onSuccess }),
+    update: useMutation({
+      mutationFn: ({ domainId, changes }: UpdateDomainVariables) => api.updateDomain(domainId, changes),
+      onSuccess,
+    }),
+    archive: useMutation({ mutationFn: (domainId: string) => api.archiveDomain(domainId), onSuccess }),
+    restore: useMutation({ mutationFn: (domainId: string) => api.restoreDomain(domainId), onSuccess }),
+    reorder: useMutation({ mutationFn: (orderedIds: string[]) => api.reorderDomains(orderedIds), onSuccess }),
+  }
 }
 
 /** 信息流 / Feed. */

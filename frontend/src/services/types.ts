@@ -12,13 +12,14 @@
  * - RefreshRun：一次后台更新的状态。/ one background refresh.
  * - EventSearchResult：活动搜索结果（阶段 1 恒为"尚未接入"）。/ event search result.
  * - ContextRef、ChatMessage、ChatRequest、ChatReply：对话相关。/ chat objects.
- * - 重新导出 ContentTypeCode、EventQuery。/ re-exports.
+ * - 重新导出 ContentTypeCode、EventQuery、DomainDraft、DomainChanges（2e-1）。/ re-exports.
  */
 
 import type { ContentTypeCode } from '../lib/contentTypes'
 import type { EventQuery } from '../lib/eventFilters'
+import type { DomainChanges, DomainDraft } from '../lib/manageForms'
 
-export type { ContentTypeCode, EventQuery }
+export type { ContentTypeCode, DomainChanges, DomainDraft, EventQuery }
 
 export interface DomainInfo {
   id: string

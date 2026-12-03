@@ -1,0 +1,347 @@
+/*
+ * 概览 / Overview
+ * 管理页样式（2e-1）：子页切换（沿用信息流类型切换的下划线样式）、说明与工具栏、表格、行下展开的表单、
+ * 已归档折叠区。表单与输入框沿用活动页的内凹输入、浮雕卡片。≤600px 表格改为每行一张卡片（单元格用 data-label 标注）。
+ * Management styles: sub-page tabs (underline style from the feed tabs), toolbar, table, inline forms and
+ * the archived disclosure. Forms reuse the events page's inset inputs and raised cards. At ≤600px each
+ * table row becomes a card, labelled from data-label.
+ */
+
+.tabs {
+  display: flex;
+  gap: 23px;
+  margin-bottom: 18px;
+  border-bottom: 1px solid var(--line);
+}
+
+.tab {
+  padding: 11px 0;
+  border-bottom: 2px solid transparent;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.activeTab {
+  border-color: var(--accent);
+  color: var(--text);
+  font-weight: 600;
+}
+
+.toolbar {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 18px;
+  margin-bottom: 16px;
+}
+
+.intro {
+  max-width: 640px;
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--muted);
+}
+
+/* 按钮 / Buttons */
+.primaryButton {
+  flex: none;
+  padding: 9px 16px;
+  border: 1px solid var(--fill-border);
+  border-radius: 8px;
+  background: var(--fill-bg);
+  box-shadow: var(--fill-shadow);
+  color: var(--fill-text);
+  font-size: 12px;
+}
+
+.primaryButton:hover:not(:disabled) {
+  filter: brightness(1.04);
+}
+
+.textButton {
+  padding: 4px 6px;
+  border-radius: 6px;
+  font-size: 12px;
+  color: var(--accent);
+}
+
+.textButton:hover:not(:disabled) {
+  text-decoration: underline;
+}
+
+.primaryButton:disabled,
+.textButton:disabled,
+.orderButtons button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* 表格 / Table */
+.table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--raised);
+  box-shadow:
+    var(--lift),
+    inset 1px 1px 0 var(--highlight);
+  font-size: 13px;
+  overflow: hidden;
+}
+
+.table th {
+  padding: 11px 12px;
+  border-bottom: 1px solid var(--line);
+  font-size: 10px;
+  font-weight: 400;
+  letter-spacing: 0.12em;
+  text-align: left;
+  color: var(--muted);
+}
+
+.table td {
+  padding: 11px 12px;
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 60%, transparent);
+  vertical-align: middle;
+}
+
+.table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.orderButtons {
+  display: flex;
+  gap: 4px;
+}
+
+.orderButtons button {
+  width: 26px;
+  height: 26px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font-size: 12px;
+}
+
+.orderButtons button:hover:not(:disabled) {
+  color: var(--accent);
+}
+
+.markCell {
+  width: 40px;
+  font-family: monospace;
+  color: var(--muted);
+}
+
+.nameCell {
+  font-weight: 600;
+}
+
+.slugCell {
+  font-family: monospace;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.descriptionCell {
+  max-width: 320px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.muted {
+  color: var(--muted);
+}
+
+.rowActions {
+  display: flex;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.editorRow td {
+  padding: 0 12px 12px;
+}
+
+/* 表单 / Form */
+.form {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.6fr);
+  gap: 14px 16px;
+  margin: 0 0 16px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--raised);
+  box-shadow:
+    var(--lift),
+    inset 1px 1px 0 var(--highlight);
+}
+
+.editorRow .form {
+  margin: 0;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.wideField {
+  grid-column: 1 / -1;
+}
+
+.field input,
+.field textarea {
+  width: 100%;
+  min-width: 0;
+  padding: 9px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--bg);
+  box-shadow: var(--inset);
+  color: var(--text);
+  font: 13px var(--body);
+}
+
+.field textarea {
+  resize: vertical;
+  line-height: 1.6;
+}
+
+.field input:focus,
+.field textarea:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.field input[aria-invalid='true'],
+.field textarea[aria-invalid='true'] {
+  border-color: var(--accent);
+}
+
+.fieldError,
+.formError {
+  font-size: 11px;
+  color: var(--accent);
+}
+
+.formError {
+  grid-column: 1 / -1;
+  margin: 0;
+  padding: 9px 11px;
+  border-radius: 7px;
+  background: var(--bg);
+  box-shadow: var(--inset);
+  font-size: 12px;
+}
+
+.hint {
+  font-size: 10px;
+  color: var(--muted);
+}
+
+.formActions {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+/* 已归档 / Archived */
+.archived {
+  margin-top: 22px;
+  font-size: 13px;
+}
+
+.archived summary {
+  cursor: pointer;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.archived ul {
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.archived li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 12px;
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 60%, transparent);
+}
+
+.archived li .textButton {
+  margin-left: auto;
+}
+
+@media (max-width: 600px) {
+  .toolbar {
+    flex-direction: column;
+  }
+
+  .form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* 表格改为卡片：隐藏表头，每个单元格前显示 data-label / Rows become cards labelled by data-label */
+  .table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .table,
+  .table tbody,
+  .table tr,
+  .table td {
+    display: block;
+  }
+
+  .table tr {
+    padding: 8px 0;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .table tbody tr:last-child {
+    border-bottom: 0;
+  }
+
+  .table td {
+    display: grid;
+    grid-template-columns: 56px minmax(0, 1fr);
+    gap: 10px;
+    padding: 5px 12px;
+    border-bottom: 0;
+  }
+
+  .table td[data-label]::before {
+    content: attr(data-label);
+    font-size: 10px;
+    color: var(--muted);
+  }
+
+  .markCell,
+  .descriptionCell {
+    width: auto;
+    max-width: none;
+  }
+
+  .editorRow td {
+    display: block;
+    padding: 4px 8px 8px;
+  }
+}

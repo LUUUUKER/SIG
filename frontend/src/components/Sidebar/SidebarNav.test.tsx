@@ -37,6 +37,7 @@ describe('SidebarNav', () => {
       '◉为你精选',
       '◇稍后阅读',
       '↗近期活动',
+      '▦信息源与领域',
     ])
 
     const domains = screen.getByRole('navigation', { name: 'DOMAINS' })

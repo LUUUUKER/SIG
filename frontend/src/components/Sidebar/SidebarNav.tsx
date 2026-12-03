@@ -1,6 +1,6 @@
 /**
  * 概览 / Overview
- * 左侧导航：MY EDITION（为你精选、稍后阅读、近期活动）与 DOMAINS（启用中的领域，来自 useDomains）两组，
+ * 左侧导航：MY EDITION（为你精选、稍后阅读、近期活动、信息源与领域）与 DOMAINS（启用中的领域，来自 useDomains）两组，
  * DOMAINS 上方细分割线。领域链接用 slug，切换领域时保留当前内容类型（?type=代码）。领域加载中显示提示，
  * 失败显示"重试"。窄屏（≤600px）改为横排，个人入口在前，竖线后接领域。
  * Sidebar: MY EDITION and DOMAINS (active domains from useDomains) with a hairline above DOMAINS.
@@ -75,7 +75,7 @@ export function SidebarNav() {
         </p>
         <div className={styles.items}>
           {PERSONAL_LINKS.map((link) => (
-            <NavLink key={link.to} to={link.to} end className={navItemClass}>
+            <NavLink key={link.to} to={link.to} end={link.to === '/'} className={navItemClass}>
               <span className={styles.mark} aria-hidden="true">
                 {link.mark}
               </span>

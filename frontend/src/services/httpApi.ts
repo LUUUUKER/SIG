@@ -9,6 +9,8 @@
  * 包含 / Contents
  * - HttpApiOptions：baseUrl（默认 ''）、fetchImpl（默认全局 fetch，测试可替换）、timeoutMs（默认 20 秒）。
  * - createHttpApi(options)：返回 SigApi。/ returns a SigApi.
+ *   2e-1 新增领域管理：GET /api/domains?includeArchived=true、POST /api/domains、PATCH / DELETE /api/domains/:id、
+ *   POST /api/domains/:id/restore、PUT /api/domains/order {ids}。
  * - 内部 / Internal
  *   - segment(id)：路径片段编码。/ encode a path segment.
  *   - toApiError(response)：失败响应 → NotFoundError / ApiError。/ failed response → error.
@@ -42,7 +44,7 @@ export interface HttpApiOptions {
   timeoutMs?: number
 }
 
-type HttpMethod = 'GET' | 'POST' | 'PUT' | 'DELETE'
+type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
 
 /** 路径片段编码，防止 id 中的 / ? # 等改变网址结构 / Encode a path segment. */
 function segment(id: string): string {
@@ -125,6 +127,12 @@ export function createHttpApi(options: HttpApiOptions = {}): SigApi {
 
   return {
     getDomains: () => request<DomainInfo[]>('GET', '/api/domains'),
+    listAllDomains: () => request<DomainInfo[]>('GET', '/api/domains?includeArchived=true'),
+    createDomain: (draft) => request<DomainInfo>('POST', '/api/domains', draft),
+    updateDomain: (domainId, changes) => request<DomainInfo>('PATCH', `/api/domains/${segment(domainId)}`, changes),
+    archiveDomain: (domainId) => request<void>('DELETE', `/api/domains/${segment(domainId)}`),
+    restoreDomain: (domainId) => request<DomainInfo>('POST', `/api/domains/${segment(domainId)}/restore`),
+    reorderDomains: (orderedIds) => request<DomainInfo[]>('PUT', '/api/domains/order', { ids: orderedIds }),
     getFeed: () => request<Feed>('GET', '/api/feed'),
     getArticle: (articleId) => request<Article>('GET', `/api/articles/${segment(articleId)}`),
     getArticleAnalysis: (articleId) =>

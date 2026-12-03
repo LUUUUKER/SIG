@@ -7,7 +7,7 @@
  *
  * 包含 / Contents
  * - jsonResponse(body, status)、fakeFetch(respond)：构造响应与假 fetch。/ build responses and a fake fetch.
- * - HA1：12 个方法的请求方法、网址、请求体（含 id 编码）。/ method, URL and body for all 12 methods.
+ * - HA1：全部 18 个方法（含 2e-1 领域管理 6 个）的请求方法、网址、请求体（含 id 编码）。/ all 18 methods.
  * - HA2：成功响应——JSON 原样返回、204 → undefined、202 与 200 都算成功。/ success handling.
  * - HA3：失败响应——404 / 409 / 500 / 非 JSON / 网络失败 / 超时 / 无法解析的成功响应。/ failure handling.
  */
@@ -54,6 +54,40 @@ interface RequestCase {
 const REQUEST_CASES: RequestCase[] = [
   { name: 'getDomains', call: (api) => api.getDomains(), method: 'GET', path: '/api/domains' },
   { name: 'getFeed', call: (api) => api.getFeed(), method: 'GET', path: '/api/feed' },
+  {
+    name: 'listAllDomains',
+    call: (api) => api.listAllDomains(),
+    method: 'GET',
+    path: '/api/domains?includeArchived=true',
+  },
+  {
+    name: 'createDomain',
+    call: (api) => api.createDomain({ name: '游戏', mark: '◇', description: '' }),
+    method: 'POST',
+    path: '/api/domains',
+    body: { name: '游戏', mark: '◇', description: '' },
+  },
+  {
+    name: 'updateDomain',
+    call: (api) => api.updateDomain(SPECIAL_ID, { description: '新说明' }),
+    method: 'PATCH',
+    path: `/api/domains/${ENCODED_ID}`,
+    body: { description: '新说明' },
+  },
+  { name: 'archiveDomain', call: (api) => api.archiveDomain(SPECIAL_ID), method: 'DELETE', path: `/api/domains/${ENCODED_ID}` },
+  {
+    name: 'restoreDomain',
+    call: (api) => api.restoreDomain(SPECIAL_ID),
+    method: 'POST',
+    path: `/api/domains/${ENCODED_ID}/restore`,
+  },
+  {
+    name: 'reorderDomains',
+    call: (api) => api.reorderDomains(['d2', 'd1']),
+    method: 'PUT',
+    path: '/api/domains/order',
+    body: { ids: ['d2', 'd1'] },
+  },
   { name: 'getArticle', call: (api) => api.getArticle(SPECIAL_ID), method: 'GET', path: `/api/articles/${ENCODED_ID}` },
   {
     name: 'getArticleAnalysis',
