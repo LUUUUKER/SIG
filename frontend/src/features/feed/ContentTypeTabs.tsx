@@ -6,26 +6,26 @@
  * 包含 / Contents
  * - ContentTypeTabs({ value, onChange })。
  */
-import { CONTENT_TYPES, type ContentType } from '../../lib/domains'
+import { CONTENT_TYPE_CODES, CONTENT_TYPE_LABELS, type ContentTypeCode } from '../../lib/contentTypes'
 import styles from './Feed.module.css'
 
 interface ContentTypeTabsProps {
-  value: ContentType
-  onChange: (contentType: ContentType) => void
+  value: ContentTypeCode
+  onChange: (contentType: ContentTypeCode) => void
 }
 
 /** 内容类型切换 / Content type tabs. */
 export function ContentTypeTabs({ value, onChange }: ContentTypeTabsProps) {
   return (
     <div className={styles.tabs} role="group" aria-label="内容类型">
-      {CONTENT_TYPES.map((contentType) => (
+      {CONTENT_TYPE_CODES.map((contentType) => (
         <button
           key={contentType}
           type="button"
           aria-pressed={contentType === value}
           onClick={() => onChange(contentType)}
         >
-          {contentType}
+          {CONTENT_TYPE_LABELS[contentType]}
         </button>
       ))}
     </div>

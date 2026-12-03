@@ -44,7 +44,7 @@ describe('Header', () => {
 
   it('C2: the brand returns to "/" and drops the content type', async () => {
     const user = userEvent.setup()
-    const { router } = renderApp('/domain/AI?type=精选文章')
+    const { router } = renderApp('/domain/ai?type=curated')
 
     await user.click(screen.getByRole('link', { name: 'SIG 首页' }))
 

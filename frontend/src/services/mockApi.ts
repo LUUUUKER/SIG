@@ -9,22 +9,41 @@
  * 包含 / Contents
  * - MockApiOptions：可注入的时钟、延迟、更新耗时、初始"上次更新时间"。/ injectable clock and timings.
  * - MockApi：SigApi + configureMock()。
+ * - MOCK_SYSTEM_COLLECTION_ID：演示中"稍后阅读"系统文件夹的 ID。/ id of the demo system folder.
  * - createMockApi(options)：创建实例。/ build an instance.
- *   内部函数 / Internal: simulateLatency、failIfRequested、findArticle、completeRefresh。
+ *   内部函数 / Internal: simulateLatency、failIfRequested、findArticle、findCollection、completeRefresh。
  */
 
 import { pickHeadlines } from '../lib/headlines'
 import { isWithin24h } from '../lib/freshness'
 import type { SigApi } from './api'
 import { ApiError, NotFoundError } from './errors'
-import { buildDemoAnalysis, buildMockArticles, buildRefreshBatch } from './mockData'
-import type { Article, ChatReply, ChatRequest, EventQuery, Feed, RefreshRun } from './types'
+import { MOCK_DOMAINS, buildDemoAnalysis, buildMockArticles, buildRefreshBatch } from './mockData'
+import type {
+  Article,
+  ChatReply,
+  ChatRequest,
+  Collection,
+  CollectionItem,
+  EventQuery,
+  Feed,
+  RefreshRun,
+  RefreshTrigger,
+} from './types'
 
 const MILLISECONDS_PER_HOUR = 3_600_000
 const DEFAULT_LATENCY_MS = 250
 const DEFAULT_REFRESH_DURATION_MS = 2_000
 /** 默认"上次更新"为 9 小时前，使首次打开时触发一次模拟更新。/ 9h ago so the first open triggers a refresh. */
 const DEFAULT_LAST_RUN_HOURS_AGO = 9
+export const MOCK_SYSTEM_COLLECTION_ID = 'mock-collection-reading-list'
+
+interface StoredItem {
+  collectionId: string
+  articleId: string
+  addedAt: string
+  note: string
+}
 
 export type MockApiMethod = keyof SigApi
 
@@ -57,7 +76,10 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
   const refreshDurationMs = options.refreshDurationMs ?? DEFAULT_REFRESH_DURATION_MS
 
   const articles: Article[] = buildMockArticles(now())
-  const savedArticleIds: string[] = [] // 按收藏先后顺序 / in save order
+  const collections: Omit<Collection, 'itemCount'>[] = [
+    { id: MOCK_SYSTEM_COLLECTION_ID, name: '稍后阅读', description: '', isSystem: true, sortOrder: 0 },
+  ]
+  const collectionItems: StoredItem[] = []
   const refreshRuns = new Map<string, RefreshRun>()
   let activeRefreshRunId: string | null = null
   let refreshRunCounter = 0
@@ -90,6 +112,18 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
     const article = articles.find((item) => item.id === articleId)
     if (article === undefined) throw new NotFoundError(`找不到文章：${articleId}`)
     return article
+  }
+
+  /** 按 ID 查文件夹，找不到抛 NotFoundError。/ Find a folder or throw NotFoundError. */
+  function findCollection(collectionId: string): Omit<Collection, 'itemCount'> {
+    const collection = collections.find((item) => item.id === collectionId)
+    if (collection === undefined) throw new NotFoundError(`找不到收藏文件夹：${collectionId}`)
+    return collection
+  }
+
+  /** 存储记录 → 接口对象（附文章）/ Stored item → API item with its article. */
+  function toCollectionItem(item: StoredItem): CollectionItem {
+    return { article: copy(findArticle(item.articleId)), addedAt: item.addedAt, note: item.note }
   }
 
   /**
@@ -131,6 +165,12 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
       failNextMethod = settings.failNext
     },
 
+    async getDomains() {
+      await simulateLatency()
+      failIfRequested('getDomains')
+      return copy(MOCK_DOMAINS)
+    },
+
     /**
      * 信息流 / Feed.
      * 步骤 / Steps: 1. 新闻与名人动态只保留 24h 内，精选文章全部保留。2. 按发布时间倒序。3. 计算头版。
@@ -141,12 +181,16 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
       failIfRequested('getFeed')
       const currentTime = now()
       const visibleArticles = articles
-        .filter((item) => item.type === '精选文章' || isWithin24h(new Date(item.publishedAt), currentTime)) // 步骤 1
+        .filter((item) => item.contentType === 'curated' || isWithin24h(new Date(item.publishedAt), currentTime)) // 步骤 1
         .sort((a, b) => b.publishedAt.localeCompare(a.publishedAt)) // 步骤 2
       return copy({
         lastRunAt,
         articles: visibleArticles,
-        headlines: pickHeadlines(visibleArticles, currentTime), // 步骤 3
+        headlines: pickHeadlines(
+          visibleArticles,
+          currentTime,
+          MOCK_DOMAINS.map((domain) => domain.slug),
+        ), // 步骤 3
       })
     },
 
@@ -162,23 +206,49 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
       return buildDemoAnalysis(findArticle(articleId))
     },
 
-    async listSaved(): Promise<Article[]> {
+    async listCollections(): Promise<Collection[]> {
       await simulateLatency()
-      failIfRequested('listSaved')
-      return copy([...savedArticleIds].reverse().map(findArticle))
+      failIfRequested('listCollections')
+      return collections.map((collection) => ({
+        ...collection,
+        itemCount: collectionItems.filter((item) => item.collectionId === collection.id).length,
+      }))
+    },
+
+    async listCollectionItems(collectionId: string): Promise<CollectionItem[]> {
+      await simulateLatency()
+      failIfRequested('listCollectionItems')
+      findCollection(collectionId)
+      return collectionItems
+        .filter((item) => item.collectionId === collectionId)
+        .sort((a, b) => b.addedAt.localeCompare(a.addedAt))
+        .map(toCollectionItem)
     },
 
     /**
-     * 收藏 / Save toggle.
-     * 步骤 / Steps: 1. 失败标记 → 抛错且不改状态。2. 文章必须存在。3. 加入或移出收藏列表（幂等）。
+     * 收藏（幂等）/ Save (idempotent).
+     * 步骤 / Steps: 1. 失败标记 → 抛错且不改状态。2. 文件夹与文章必须存在。3. 已收藏则保留原加入时间，否则新增。
      */
-    async setSaved(articleId: string, saved: boolean): Promise<void> {
+    async saveToCollection(collectionId: string, articleId: string): Promise<CollectionItem> {
       await simulateLatency()
-      failIfRequested('setSaved') // 步骤 1 / Step 1
-      findArticle(articleId) // 步骤 2 / Step 2
-      const existingIndex = savedArticleIds.indexOf(articleId) // 步骤 3 / Step 3
-      if (saved && existingIndex === -1) savedArticleIds.push(articleId)
-      if (!saved && existingIndex !== -1) savedArticleIds.splice(existingIndex, 1)
+      failIfRequested('saveToCollection') // 步骤 1 / Step 1
+      findCollection(collectionId) // 步骤 2 / Step 2
+      findArticle(articleId)
+      let stored = collectionItems.find((item) => item.collectionId === collectionId && item.articleId === articleId)
+      if (stored === undefined) {
+        stored = { collectionId, articleId, addedAt: now().toISOString(), note: '' } // 步骤 3 / Step 3
+        collectionItems.push(stored)
+      }
+      return toCollectionItem(stored)
+    },
+
+    /** 取消收藏（幂等；文件夹必须存在）/ Unsave (idempotent; the folder must exist). */
+    async removeFromCollection(collectionId: string, articleId: string): Promise<void> {
+      await simulateLatency()
+      failIfRequested('removeFromCollection')
+      findCollection(collectionId)
+      const index = collectionItems.findIndex((item) => item.collectionId === collectionId && item.articleId === articleId)
+      if (index !== -1) collectionItems.splice(index, 1)
     },
 
     /**
@@ -188,7 +258,7 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
      * 2. 新建 running 记录；读取失败标记决定结局。/ Create a running record; the failure flag decides the outcome.
      * 3. refreshDurationMs 后完成。/ Complete after refreshDurationMs.
      */
-    async startRefresh(): Promise<RefreshRun> {
+    async startRefresh(trigger: RefreshTrigger): Promise<RefreshRun> {
       await simulateLatency()
       if (activeRefreshRunId !== null) {
         const activeRun = refreshRuns.get(activeRefreshRunId) // 步骤 1 / Step 1
@@ -198,6 +268,7 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
       const run: RefreshRun = {
         id: `refresh-run-${refreshRunCounter}`,
         status: 'running',
+        triggeredBy: trigger,
         startedAt: now().toISOString(),
         finishedAt: null,
         newArticleCount: 0,

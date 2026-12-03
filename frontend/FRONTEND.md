@@ -2,7 +2,7 @@
 
 > 维护规则：前端任何文件的新增、删除、改名，以及调用链、状态、已定规则的变化，都要**在同一次改动里**更新本文件。状态列必须如实标注：✅ 已实现 ／ 📝 计划中。
 >
-> 最近更新：2026-09-29 · 阶段 0 完成（F1、F2 通过）；阶段 1a 完成（L1–L23、S1–S19 通过）；阶段 1b 完成（样式、外壳、页眉、左栏、助手面板；H5、H7、C1–C9、C15、C16、F1、F2 通过），并修复首屏主题闪烁（L24、V13 通过）；阶段 1c 完成（完整页面与数据接入；H1–H4、H6、H8、H9、C10–C14、P1–P8 通过，共 87 个单元测试 + F2、V13）；阶段 1d 完成（V1–V12 在 5 种尺寸下通过：45 通过、17 按尺寸跳过；修复轮播程序滚动被中途同步打断、活动表单 751–950px 横向溢出）。**阶段 1 全部完成。**
+> 最近更新：2026-09-29 · 阶段 0 完成（F1、F2 通过）；阶段 1a 完成（L1–L23、S1–S19 通过）；阶段 1b 完成（样式、外壳、页眉、左栏、助手面板；H5、H7、C1–C9、C15、C16、F1、F2 通过），并修复首屏主题闪烁（L24、V13 通过）；阶段 1c 完成（完整页面与数据接入；H1–H4、H6、H8、H9、C10–C14、P1–P8 通过，共 87 个单元测试 + F2、V13）；阶段 1d 完成（V1–V12 在 5 种尺寸下通过：45 通过、17 按尺寸跳过；修复轮播程序滚动被中途同步打断、活动表单 751–950px 横向溢出）。**阶段 1 全部完成。** 2026-12-02 · 阶段 2d-1 代码完成（类型对齐后端、领域改由 API 提供、网址用 slug 与类型代码、收藏改走系统文件夹"稍后阅读"；仍只用演示数据），受影响测试按新约定修改并全部通过（89 个单元测试；e2e 45 通过、17 按尺寸跳过）。
 
 ## 1. 概览
 
@@ -22,11 +22,12 @@ SIG 是个人使用的 AI 新闻与活动阅读空间。前端负责展示与交
 
 - **没有早晚报。** 采用"滚动 24h 信息流"：新闻、名人动态只展示最近 24 小时；精选文章不受 24h 限制但不重复推荐。
 - **更新机制**：打开网页时若距上次更新超过 **8 小时**，后台自动更新；页眉显示"更新于 X 前"，可手动刷新。新结果以"有 N 条新内容"提示，点击后才刷新列表，不自动跳动。
-- **头版**：七领域（AI、科技、GitHub、金融、中美政治、体育、影视）各取最近 24h 最重要的一条；某领域没有合格内容就跳过，绝不编造。
+- **头版**：每个启用中的领域（默认七个：AI、科技、GitHub、金融、中美政治、体育、影视）各取最近 24h 最重要的一条，按领域排序；某领域没有合格内容就跳过，绝不编造。
+- **领域与网址（2d-1）**：领域列表来自 `GET /api/domains`（演示模式由 mockApi 提供），用户可增删改（管理页在 2e）。网址用领域 slug 与类型代码：`/domain/ai?type=curated`；类型代码 `news` / `curated` / `people` 对应 新闻 / 精选文章 / 名人动态，`news` 为默认、不写进网址。
 - **标记**：「新」= 在上一次打开网页之后首次收录；「更新」= 看过的事件出现重大新进展。本次打开期间标记不消失。
 - **主题**：按洛杉矶时间自动切换（06:00–18:00 浅色，其余深色），页眉可切换 浅 / 深 / 自动。浅色 = 原型早报配色，深色 = 原型晚报配色。
 - **品牌 SIG**：点击回首页，内容类型重置为"新闻"。
-- **稍后阅读**：收藏不受 24h 限制。
+- **稍后阅读**：收藏不受 24h 限制。"稍后阅读"是系统文件夹（不可删）；◇ 一键存入它。多文件夹与"收藏到…"在 2f。
 - **助手**：仅页眉一个开关。窄屏时助手面板从页眉下方开始（页眉开关始终可点），点遮罩或 Esc 也可关闭。
 - **对话历史**：LRU 保留最近 **10** 个对话（按最后活跃时间 `lastActiveAt`，发消息或切回都算使用）。点"新对话"开始新会话；切换文章不新开会话，每条消息各自记录关联上下文。空对话不保存、不占名额；当前对话不被淘汰。标题取首条消息前约 20 字。发送时同时冻结 `sessionId` 与 `ContextRef`，回复写回原会话。阶段 1 存 localStorage，阶段 3 改存数据库。
 - **助手标题栏**：头像、sig · 阅读伙伴 … [历史]（时钟图标）[新对话]（加号图标）。历史在面板内展开列表：标题、关联文章、"X 前"，可切换、可单条删除。取代原型的"重置"。
@@ -101,7 +102,7 @@ frontend/
 
 | 文件 | 函数 | 状态 | 作用 |
 |---|---|---|---|
-| `domains.ts` | `DOMAINS`、`DOMAIN_MARKS`、`CONTENT_TYPES`、`DEFAULT_CONTENT_TYPE`、`parseContentType(value)` | ✅ | 七领域顺序与导航符号、三种内容类型；`parseContentType` 把 `?type=` 转成合法类型（1c 新增，FeedPage 与 SidebarNav 共用） |
+| `contentTypes.ts` | `CONTENT_TYPE_CODES`、`ContentTypeCode`、`CONTENT_TYPE_LABELS`、`DEFAULT_CONTENT_TYPE`、`parseContentType(value)` | ✅ | 2d-1 新增，取代 `domains.ts`（已删除；领域改由 API 提供）：三种内容类型代码（与后端一致）及中文名；`parseContentType` 把 `?type=` 转成合法代码，非法值回到 `news` |
 | `layoutIds.ts` | `MAIN_CONTENT_ID` | ✅ | 布局元素 ID（1c 新增）。放在 lib 而不是 app，是为了让 features 引用时不违反分层 |
 | `laTime.ts` | `losAngelesParts(now)` | ✅ | 当前时刻换算为洛杉矶的年月日时分（Intl 时区，自动处理夏令时） |
 | | `themeForTime(now)` | ✅ | 洛杉矶 06:00–18:00 返回 `light`，其余 `dark` |
@@ -110,7 +111,7 @@ frontend/
 | | `isWithin24h(publishedAt, now)` | ✅ | 含恰好 24h；容忍未来 5 分钟，更远的未来视为异常 |
 | | `formatUpdatedAgo(lastRunAt, now)` | ✅ | 刚刚 / N 分钟前 / N 小时前 / N 天前 / 尚未更新（"更新于"前缀由组件加） |
 | `badges.ts` | `badgeFor(item, previousVisitAt, seenClusters)`、`BADGE_LABELS` | ✅ | 返回 `'new'` / `'update'` / `null`；看过的事件优先判断更新；首次访问不标新 |
-| `headlines.ts` | `pickHeadlines(items, now, domains = DOMAINS)` | ✅ | 只看 24h 内的新闻；每领域最高分（同分取更新）；缺失领域跳过 |
+| `headlines.ts` | `pickHeadlines(items, now, domainOrder)` | ✅ | 只看 24h 内的新闻（`contentType === 'news'`）；按 `item.domain.slug` 分组，每领域最高分（同分取更新）；按传入的 slug 顺序排列；缺失领域跳过 |
 | `eventFilters.ts` | `EVENT_CATEGORIES`、`defaultFilters(now)`、`validateFilters(draft)`、`toQuery(draft)` | ✅ | 活动默认条件（LA、60、今天到下月同日，月末截断）、校验、转查询。原计划放 `features/events/`，因 `state/uiStore` 需要其类型而移到 `lib/`（分层规则禁止 state 引用 features） |
 | `composerHeight.ts` | `composerHeight(scrollHeight)` | ✅ | 输入框高度限制 26–144px，超出时内部滚动。同理从 `features/chat/` 移到 `lib/` |
 | `themeBoot.ts` | `bootTheme(storage, now, root)` | ✅ | 首屏主题：React 加载前读取 `sig-ui` 中的 `themeMode`（读取失败按自动），写入 `<html data-theme>`，消除深色时段首屏闪浅色。由 `vite.config.ts` 的 `themeBootPlugin` 以源码内联进 `<head>`，因此函数必须完全自包含；与 `resolveTheme` 的一致性由 L24 保证 |
@@ -119,14 +120,14 @@ frontend/
 
 | 文件 | 状态 | 职责 |
 |---|---|---|
-| `types.ts` | ✅ | `Article`（领域、类型、标题、摘要、重点、发布时间、首次收录时间、事件 ID、最新进展时间、重要度、阅读时长、来源、是否演示）、`Source`、`ArticleAnalysis`、`Feed`、`RefreshRun`、`EventSearchResult`、`ContextRef`、`ChatMessage`、`ChatRequest`、`ChatReply`；时间一律 ISO 字符串 |
+| `types.ts` | ✅ | 2d-1 起与后端返回结构一一对应：`DomainInfo`（id、slug、name、mark、description、sortOrder、archivedAt）、`DomainRef`（slug、name、mark）、`Article`（`domain: DomainRef`、`contentType: ContentTypeCode`、标题、摘要、重点、发布时间、首次收录时间、事件 ID、最新进展时间、重要度、阅读时长、来源、是否演示）、`Source`（`publishedAt` 可为 null）、`ArticleAnalysis`（含 `generator`）、`Feed`、`Collection`（id、name、description、isSystem、sortOrder、itemCount）、`CollectionItem`（article、addedAt、note）、`RefreshTrigger`、`RefreshRun`（含 `triggeredBy`）、`EventSearchResult`、`ContextRef`、`ChatMessage`、`ChatRequest`、`ChatReply`；时间一律 ISO 字符串 |
 | `errors.ts` | ✅ | `ApiError`（请求失败）、`NotFoundError`（对象不存在） |
-| `api.ts` | ✅ | `SigApi` 接口：`getFeed`、`getArticle`、`getArticleAnalysis`（打开详情才生成）、`listSaved`、`setSaved`、`startRefresh`、`getRefreshStatus`、`searchEvents`、`sendChat`；导出当前实现 `api = createMockApi()` |
-| `mockData.ts` | ✅ | `buildMockArticles(now)`（七领域新闻 + 1 条超 24h 的过期新闻 + 名人动态 + 7 篇精选）、`buildRefreshBatch(completedAt)`（模拟更新新增 3 条）、`buildDemoAnalysis(article)`；全部 `isDemo: true` |
-| `mockApi.ts` | ✅ | `createMockApi({ now, latencyMs, refreshDurationMs, initialLastRunAt })`：内存状态、模拟延迟（默认 250ms）、`configureMock({ failNext })` 模拟一次失败；默认上次更新为 9 小时前，使首次打开触发模拟更新（约 2 秒）；进行中不重复发起；重复更新不重复加入内容 |
+| `api.ts` | ✅ | `SigApi` 接口（2d-1 对齐后端）：`getDomains`、`getFeed`、`getArticle`、`getArticleAnalysis`（打开详情才生成）、`listCollections`、`listCollectionItems(collectionId)`、`saveToCollection(collectionId, articleId)`、`removeFromCollection(collectionId, articleId)`、`startRefresh(trigger)`、`getRefreshStatus`、`searchEvents`、`sendChat`；导出当前实现 `api = createMockApi()`（2d-2 改为按 `VITE_SIG_API` 选择） |
+| `mockData.ts` | ✅ | `MOCK_DOMAINS`（与后端默认七领域一致：slug、名称、符号、顺序）、`domainRef(slug)`；`buildMockArticles(now)`（七领域新闻 + 1 条超 24h 的过期新闻 + 名人动态 + 7 篇精选）、`buildRefreshBatch(completedAt)`（模拟更新新增 3 条）、`buildDemoAnalysis(article)`（`generator: 'demo'`）；全部 `isDemo: true` |
+| `mockApi.ts` | ✅ | `createMockApi({ now, latencyMs, refreshDurationMs, initialLastRunAt })`：内存状态、模拟延迟（默认 250ms）、`configureMock({ failNext })` 模拟一次失败；默认上次更新为 9 小时前，使首次打开触发模拟更新（约 2 秒）；进行中不重复发起；重复更新不重复加入内容。2d-1：内存收藏夹只有系统文件夹（`MOCK_SYSTEM_COLLECTION_ID`）；收藏 / 取消都幂等（重复收藏保留原 `addedAt`），文件夹不存在抛 `NotFoundError`；`startRefresh(trigger)` 记录 `triggeredBy` |
 | `apiContext.ts` | ✅ | `ApiContext`（默认值为 `api`）与 `useApi()`：测试注入全新 mock，避免测试之间共享内存状态 |
 | `queryClient.ts` | ✅ | `createQueryClient({ retry })`：数据 1 分钟内新鲜、窗口聚焦不重新获取；失败重试 1 次但 `NotFoundError` 不重试（重试规则只在这里定义）；测试传 `retry: false` |
-| `queries.ts` | ✅ | `queryKeys`、`REFRESH_POLL_MS = 1000`；`useFeed`、`useArticle`、`useArticleAnalysis`、`useSaved`；`useToggleSaved`（`onMutate` 乐观更新收藏列表，`onError` 回滚，`onSettled` 触发重新获取但不等待，避免调用方的提示被推迟；不弹提示，数据层不依赖状态层）；`useStartRefresh`、`useRefreshRun(runId)`（running 时每秒轮询）；`useEventSearch(query)`（null 时不请求）。原计划的 `useRefresh` 拆成这两个钩子，由 `useAutoRefresh` 组合 |
+| `queries.ts` | ✅ | `queryKeys`（含 `domains`、`collections`、`collectionItems(id)`）、`REFRESH_POLL_MS = 1000`；`useDomains`、`useFeed`、`useArticle`、`useArticleAnalysis`、`useCollections`、`useSystemCollection()`（返回 `{ systemCollection, query }`）、`useCollectionItems(collectionId \| null)`（null 时不请求）；`useToggleCollectionItem`（变量 `{ collectionId, article, saved }`；`onMutate` 乐观更新该文件夹的列表，`onError` 回滚，`onSettled` 重新获取该文件夹与文件夹列表但不等待，避免调用方的提示被推迟；不弹提示，数据层不依赖状态层）；`useStartRefresh`（`mutate(trigger)`）、`useRefreshRun(runId)`（running 时每秒轮询）；`useEventSearch(query)`（null 时不请求）。原计划的 `useRefresh` 拆成这两个钩子，由 `useAutoRefresh` 组合 |
 
 ### 4.5 界面状态 `state/`
 
@@ -148,8 +149,8 @@ frontend/
 | `Header/ThemeToggle.tsx` | ✅ | 浅 / 深 / 自动，内凹三段切换，`aria-pressed` 表示当前项 |
 | `Header/RefreshStatus.tsx` | ✅ | 纯展示：`status`（idle / running / failed）、`lastRunAt`、`now`、`onRefresh`；idle"更新于 X 前"或"尚未更新"，running"更新中…"且按钮禁用、图标旋转，failed"更新失败 · 重试" |
 | `Header/ChatToggle.tsx` | ✅ | 唯一助手开关（`id="chat-toggle"`，`aria-controls="chat"`，`aria-expanded` 与面板一致，名称在"隐藏/显示 sig 助手"间切换）；导出 `CHAT_TOGGLE_ID`、`CHAT_PANEL_ID` |
-| `Sidebar/SidebarNav.tsx` + `.module.css` | ✅ | MY EDITION + DOMAINS 两个 `<nav>`（DOMAINS 上方分割线）；NavLink 自动加 `aria-current="page"`；领域链接保留当前 `?type=`。≤600 横排可滑动，个人入口在前、竖线后接领域 |
-| `Sidebar/navLinks.ts` | ✅ | `PERSONAL_LINKS`、`domainPath(domain, contentType)`（从组件文件拆出，保证热更新可用） |
+| `Sidebar/SidebarNav.tsx` + `.module.css` | ✅ | MY EDITION + DOMAINS 两个 `<nav>`（DOMAINS 上方分割线）；NavLink 自动加 `aria-current="page"`；DOMAINS 由 `useDomains` 提供（2d-1，`DomainLinks` 子组件：加载中"领域加载中…"，失败"领域加载失败 · 重试"）；领域链接用 slug 并保留当前 `?type=` 代码。≤600 横排可滑动，个人入口在前、竖线后接领域 |
+| `Sidebar/navLinks.ts` | ✅ | `PERSONAL_LINKS`、`domainPath(domainSlug, contentType)` → `/domain/<slug>`，非默认类型加 `?type=<代码>`（从组件文件拆出，保证热更新可用） |
 | `StatusView.tsx` + `.module.css` | ✅ | `StatusView({ state, message, onRetry })`：loading / empty 用 `role="status"`，error 用 `role="alert"` 并带重试 |
 | `ToastHost.tsx` + `.module.css` | ✅ | 始终存在的 `role="status"` 区域，显示当前提示与"撤销" |
 | `icons/Icons.tsx` | ✅ | `PanelIcon`、`SearchIcon`、`RefreshIcon`、`HistoryIcon`、`PlusIcon`、`CloseIcon`（线性 SVG，对读屏隐藏） |
@@ -159,25 +160,25 @@ frontend/
 
 | 文件 | 状态 | 职责 |
 |---|---|---|
-| `feed/FeedPage.tsx` | ✅ | 首页与领域页共用：领域名不合法显示 404；`?type=` 决定内容类型；阅读上下文"<领域或为你精选> · <类型>"；加载 / 失败可重试；首页 + 新闻显示头版轮播（没有头版就不显示）；NewContentBanner、ContentTypeTabs、ArticleList；首页底部 ActivityTeaser；`useScrollMemory` |
+| `feed/FeedPage.tsx` | ✅ | 首页与领域页共用：领域页先等 `useDomains`（加载中"正在加载领域…"，失败可重试），加载完仍找不到该 slug 才显示 404；`?type=` 代码决定内容类型；按 `article.domain.slug` 与 `article.contentType` 筛选；阅读上下文"<领域名或为你精选> · <类型中文名>"；加载 / 失败可重试；首页 + 新闻显示头版轮播（没有头版就不显示）；NewContentBanner、ContentTypeTabs、ArticleList；首页底部 ActivityTeaser；`useScrollMemory` |
 | `feed/ArticleList.tsx` | ✅ | 1c 新增，信息流与稍后阅读共用：用 `badgeFor` 算标记、`useSaveToggle` 处理收藏；"与 sig 深聊"＝进入详情 + 打开助手并聚焦输入框 + 提示；空列表显示传入的空状态文案 |
 | `feed/NewContentBanner.tsx` | ✅ | "有 N 条新内容 · 点击查看"，N ≤ 0 不渲染；点击后由 FeedPage 清零并重新获取信息流 |
 | `feed/HeadlineCarousel.tsx` | ✅ | 滚动吸附大卡片（hero 渐变 + 圆环 orb）、"领域 / 头版"、阅读全文（站内）与阅读来源（新标签页）；领域标签、"01 / 0N"、前后、播放 / 暂停；非当前幻灯片 `inert`；用户拖动时按位置同步；程序发起的平滑滚动进行中忽略中途滚动事件（记录目标条，到达或 1 秒后清除，用户触摸 / 滚轮立即取消），避免计数闪烁和收起助手时对齐到错误的条；ResizeObserver 在宽度变化后对齐到目标条或当前条；空列表不渲染 |
 | `feed/useCarousel.ts` | ✅ | `useCarousel({ count, scrollToIndex, intervalMs })`：8 秒前进并循环；悬停 / 焦点在内 / 标签页隐藏时跳过；减少动态效果默认暂停；`goTo` / `next` / `prev` 手动切换会暂停，触摸也暂停；`syncIndex` 只同步不滚动；返回 `holdHandlers` |
-| `feed/ContentTypeTabs.tsx` | ✅ | 新闻 / 精选文章 / 名人动态，`aria-pressed` 表示当前项 |
-| `feed/ArticleCard.tsx` | ✅ | 序号、领域、类型、"深读 N 分钟"、「新」「更新」、演示；标题链接到 `/article/:id`；来源外链 `target="_blank"` + `rel="noopener noreferrer"`；与 sig 深聊；收藏按钮 `aria-pressed` + 名称在"收藏文章 / 取消收藏"间切换 |
+| `feed/ContentTypeTabs.tsx` | ✅ | 新闻 / 精选文章 / 名人动态（值为类型代码，显示中文名），`aria-pressed` 表示当前项 |
+| `feed/ArticleCard.tsx` | ✅ | 序号、领域名（`domain.name`）、类型中文名、"深读 N 分钟"、「新」「更新」、演示；标题链接到 `/article/:id`；来源外链 `target="_blank"` + `rel="noopener noreferrer"`；与 sig 深聊；收藏按钮 `aria-pressed` + 名称在"收藏文章 / 取消收藏"间切换 |
 | `feed/ActivityTeaser.tsx` | ✅ | 首页活动入口；地点与范围取自 `uiStore.activityDraft`（不写死 LA），链接到 `/events` |
 | `feed/useScrollMemory.ts` | ✅ | `useScrollMemory(key, ready)`：持续记录 `#main-content` 与页面的滚动位置；ready 后每个 key 只恢复一次：浏览器返回（POP）且有记录则恢复，否则回到顶部；`clearScrollMemory()` 供测试 |
-| `feed/useSaveToggle.ts` | ✅ | 1c 新增：包装 `useToggleSaved`，提供 `isSaved(id)` 与 `toggleSaved(article)`，负责"已加入稍后阅读 / 已取消收藏 / 收藏没有成功，已恢复原状态"提示 |
+| `feed/useSaveToggle.ts` | ✅ | 1c 新增，2d-1 改走系统文件夹：用 `useSystemCollection` 找到"稍后阅读"、`useCollectionItems` 判断是否已收藏，包装 `useToggleCollectionItem`；提供 `isSaved(id)` 与 `toggleSaved(article)`，负责"已加入稍后阅读 / 已取消收藏 / 收藏没有成功，已恢复原状态 / 收藏夹还在加载，请稍后再试"提示 |
 | `feed/Feed.module.css` | ✅ | 头版、类型切换、卡片、标记、新内容提示、活动入口样式（取自原型最终规则） |
 | `articles/ArticlePage.tsx` + `Article.module.css` | ✅ | 返回（站内后退，直接打开时回首页）、元信息、标题、导语、重点摘要；`AnalysisSection` 进入后才加载，含"AI 分析生成中…"与失败重试；还值得追问什么；原始资料外链；围绕这篇继续聊；演示说明。加载成功后设置阅读上下文、`markClusterSeen`、滚到顶部；找不到与其他失败分开显示。小节标题用 h2（原型为 h3）以保证标题层级 |
-| `saved/SavedPage.tsx` | ✅ | 标题"稍后阅读"；加载 / 失败可重试；`ArticleList`（不受 24h 限制，最近收藏在前）；空状态"还没有收藏。点击内容旁的 ◇ 即可加入。" |
+| `saved/SavedPage.tsx` | ✅ | 标题"稍后阅读"；先取文件夹列表找到系统文件夹，再取其中文章（2d-1）；任一步加载 / 失败可重试；`ArticleList`（不受 24h 限制，最近收藏在前）；空状态"还没有收藏。点击内容旁的 ◇ 即可加入。" |
 | `events/EventPage.tsx` | ✅ | 区分草稿与已提交查询；编辑时清除对应字段错误；提交时 `validateFilters`，通过则 `submitActivityQuery(toQuery(draft))`；按已提交查询请求并映射为 idle / loading / error / not_connected；阅读上下文"近期活动 · 地点 · 范围" |
 | `events/EventSearchForm.tsx` | ✅ | 受控表单（`noValidate`，用自己的校验文案）：地点、范围、开始、结束（`min` = 开始）、预算（占位"不限"）；错误显示在字段下方且位于 `<label>` 之外（否则会混进输入框的可访问名称；`role="alert"`、`aria-invalid`、`aria-describedby`）；放大镜按钮名称"搜索活动" |
 | `events/EventCategoryTabs.tsx` | ✅ | 全部 / 演出 / 比赛 / 社交活动 / 展览与放映，`aria-pressed` |
 | `events/EventResults.tsx` | ✅ | 加载 / 失败（条件保留）/ 尚未接入（复述已记录的条件，明确不会显示任何活动）；下方只显示标注"分类示例"的方向卡片，按分类过滤，没有任何链接或票价 |
 | `events/Events.module.css` | ✅ | 紧凑表单（>1550 一行、≤1550 三列（含原型缺失断点的 751–950）、≤750 两列）、分类、提示与示例卡片样式 |
-| `notFound/NotFoundPage.tsx` | ✅ | 1c 新增：404 标题、说明与"回到为你精选"链接；FeedPage 遇到不合法的领域名也显示它 |
+| `notFound/NotFoundPage.tsx` | ✅ | 1c 新增：404 标题、说明与"回到为你精选"链接；FeedPage 遇到不存在的领域 slug 也显示它 |
 | `chat/useOpenChat.ts` | ✅ | 1c 新增：`useOpenChat()` 返回 `openChat()`，显示助手并在下一个事件循环把焦点放进 `#chat-input` |
 | `chat/ChatPanel.tsx` | ✅ | `ChatPanel({ hidden })`：标题栏（S 标记、sig · 阅读伙伴、历史、新对话）、ContextSummary、主体三选一（历史 / 当前会话 MessageList / 欢迎页 + 3 个快捷问题）、ChatComposer、演示说明。发送时先清空草稿再以当前阅读上下文发送；回复中禁用输入。历史的"X 前"以打开历史的时刻为准 |
 | `chat/ChatHistory.tsx` | ✅ | 面板内历史列表：标题、首条消息的关联上下文、"X 前"；当前会话 `aria-current`；点击切换，单条删除；空状态"还没有历史对话。" |
@@ -192,7 +193,9 @@ frontend/
 2. **首页**：`FeedPage` → `useFeed` → `useApi().getFeed` → `HeadlineCarousel`（头版）+ `ContentTypeTabs` + `ArticleList` → `ArticleCard[]`（每张用 `badgeFor` 算标记）+ `ActivityTeaser`。
 3. **自动更新**：`AppShell` → `useAutoRefresh` → 信息流加载后 `needsRefresh`（本会话一次）→ `useStartRefresh` → `api.startRefresh` → `refreshStore.beginRun` → `useRefreshRun` 每秒轮询 `api.getRefreshStatus` → 结束 → `refreshStore.completeRun` → 页眉 `RefreshStatus` 显示新时间；`FeedPage` 的 `NewContentBanner` 显示待显示条数 → 点击 → `clearPending` + 使 `queryKeys.feed` 失效 → 列表重新获取。
 4. **读文章**：`ArticleCard` 标题 → 路由 `/article/:id` → `ArticlePage` → `useArticle` + `AnalysisSection`（`useArticleAnalysis`）→ 设置阅读上下文 + `markClusterSeen`；返回 → `navigate(-1)` → `FeedPage` 的 `useScrollMemory` 在 POP 时恢复滚动。
-5. **收藏**：`ArticleCard` ◇ → `ArticleList` → `useSaveToggle.toggleSaved` → `useToggleSaved`（乐观更新收藏列表）→ `api.setSaved` → 成功提示 / 失败回滚 + 提示 → 重新获取收藏列表。
+5. **收藏**：`ArticleCard` ◇ → `ArticleList` → `useSaveToggle.toggleSaved` →（系统文件夹未加载则提示稍后再试）→ `useToggleCollectionItem`（乐观更新该文件夹列表）→ `api.saveToCollection` / `api.removeFromCollection(系统文件夹 id, 文章 id)` → 成功提示 / 失败回滚 + 提示 → 重新获取该文件夹与文件夹列表。
+   **稍后阅读页**：`SavedPage` → `useSystemCollection`（`api.listCollections`）→ `useCollectionItems(系统文件夹 id)`（`api.listCollectionItems`）→ `ArticleList`。
+   **领域导航**：`SidebarNav` / `FeedPage` → `useDomains` → `api.getDomains` → 链接 `domainPath(slug, 类型代码)`；FeedPage 用 slug 找到领域后筛选文章。
    **深聊**：`ArticleCard` "与 sig 深聊" → `ArticleList.discuss` → 进入 `/article/:id` + `useOpenChat`（显示助手、聚焦输入框）+ 提示。
 6. **聊天**：`ChatComposer` → `chatSessionStore.sendMessage`（无会话则创建；冻结 `sessionId` + `ContextRef`）→ `api.sendChat` → 回复写回冻结的会话 → `MessageList` 显示；失败显示重试。
    **历史**：`ChatHistory` → `switchSession(id)`（刷新 `lastActiveAt`）/ `deleteSession(id)`；`startNewSession()` 只清空当前视图，发出首条消息后才入列，超过 10 个时淘汰 `lastActiveAt` 最早的非当前会话。
@@ -236,10 +239,10 @@ frontend/
 | L12 | `badgeFor`：首次访问（无上次访问时间）→ 无标记 | ✅ 2026-09-29 |
 | L13 | `badgeFor`：看过的事件后来有新进展 → 更新 | ✅ 2026-09-29 |
 | L14 | `badgeFor`：看过且无新进展 → 无标记 | ✅ 2026-09-29 |
-| L15 | `pickHeadlines`：每领域最高分一条，按七领域顺序 | ✅ 2026-09-29 |
-| L16 | `pickHeadlines`：缺失领域跳过，不补内容 | ✅ 2026-09-29 |
-| L17 | `pickHeadlines`：同分取发布更晚者 | ✅ 2026-09-29 |
-| L18 | `pickHeadlines`：只从 24h 内新闻中选；空输入 → [] | ✅ 2026-09-29 |
+| L15 | `pickHeadlines`：每领域最高分一条，按七领域顺序 | ✅ 2026-12-02（2d-1 改写后重跑） |
+| L16 | `pickHeadlines`：缺失领域跳过，不补内容 | ✅ 2026-12-02（2d-1 改写后重跑） |
+| L17 | `pickHeadlines`：同分取发布更晚者 | ✅ 2026-12-02（2d-1 改写后重跑） |
+| L18 | `pickHeadlines`：只从 24h 内新闻中选；空输入 → [] | ✅ 2026-12-02（2d-1 改写后重跑） |
 | L19 | `defaultFilters`：2026-09-29 → LA、60、09-29 至 10-29、预算空 | ✅ 2026-09-29 |
 | L20 | `defaultFilters`：01-31 → 02-28；2028-01-31 → 02-29；12-15 → 次年 01-15 | ✅ 2026-09-29 |
 | L21 | `validateFilters`：地点空、范围 0/负/小数/>500、预算负、结束早于开始 → 各自报错；预算空、0、同一天 → 通过 | ✅ 2026-09-29 |
@@ -251,9 +254,9 @@ frontend/
 
 | 编号 | 场景 → 期望 | 状态 |
 |---|---|---|
-| S1 | `getFeed`：新闻、名人动态都在 24h 内；全部标演示；头版来自 `pickHeadlines` | ✅ 2026-09-29 |
-| S2 | `setSaved`/`listSaved`：收藏、取消正确；模拟失败抛错且状态不变 | ✅ 2026-09-29 |
-| S3 | `startRefresh`/`getRefreshStatus`：running → succeeded（新增条数、更新时间刷新）；模拟失败 → failed 带原因 | ✅ 2026-09-29 |
+| S1 | `getFeed`：新闻、名人动态都在 24h 内；全部标演示；头版来自 `pickHeadlines` | ✅ 2026-12-02（2d-1 改写后重跑） |
+| S2 | 收藏夹（2d-1 改写）：系统文件夹"稍后阅读"存在且计数正确；收藏 / 取消幂等（重复收藏保留 `addedAt`）；模拟失败抛错且状态不变；文件夹不存在 → 未找到错误 | ✅ 2026-12-02（2d-1 改写后重跑） |
+| S3 | `startRefresh(trigger)`/`getRefreshStatus`：running（记录 `triggeredBy`）→ succeeded（新增条数、更新时间刷新）；模拟失败 → failed 带原因 | ✅ 2026-12-02（2d-1 改写后重跑） |
 | S4 | `searchEvents`：返回 not_connected，无任何活动 | ✅ 2026-09-29 |
 | S5 | `sendChat`：回复带上下文且标演示；模拟失败抛错 | ✅ 2026-09-29 |
 | S6 | `getArticle`/`getArticleAnalysis`：未知 ID → 未找到错误 | ✅ 2026-09-29 |
@@ -283,17 +286,18 @@ frontend/
 | H6 | `useAutoRefresh`：9h 前 → 只发起一次（StrictMode 下也不重复）；1h 前 → 不发起 | ✅ 2026-09-30 |
 | H7 | `useVisitTracker`：存量访问时间成为上次访问时间，再写入本次；首次为空 | ✅ 2026-09-29 |
 | H8 | `useScrollMemory`：离开记录、返回恢复 | ✅ 2026-09-30 |
-| H9 | `useToggleSaved`：立即显示已收藏；失败回滚并提示 | ✅ 2026-09-30 |
+| H9 | `useSaveToggle`（2d-1 改走系统文件夹）：立即显示已收藏；失败回滚并提示；系统文件夹未加载时提示稍后再试（新增） | ✅ 2026-12-02（2d-1 改写后重跑） |
 
 **组件 C（1b–1c）**
 
 | 编号 | 场景 → 期望 | 状态 |
 |---|---|---|
 | C1 | Header：品牌、鼓励句；无"每日一句"；开关 `aria-expanded` 与面板一致 | ✅ 2026-09-29 |
-| C2 | 品牌：在 `/domain/AI?type=精选文章` 点击 → `/`，类型为新闻 | ✅ 2026-09-29 |
+| C2 | 品牌：在 `/domain/ai?type=curated` 点击 → `/`，类型为新闻 | ✅ 2026-12-02（2d-1 改写后重跑） |
 | C3 | ThemeToggle：三选项 `aria-pressed` 正确；点"深"切深色 | ✅ 2026-09-29 |
 | C4 | RefreshStatus：空闲 / 更新中（按钮禁用）/ 失败可重试 | ✅ 2026-09-29 |
-| C5 | SidebarNav：MY EDITION、DOMAINS、七领域；`aria-current` 高亮；无"你的关注" | ✅ 2026-09-29 |
+| C5 | SidebarNav：MY EDITION、DOMAINS（来自 API，顺序与 mock 一致）；`aria-current` 高亮；领域链接为 `/domain/<slug>?type=<代码>`；无"你的关注" | ✅ 2026-12-02（2d-1 改写后重跑） |
+| C5b | SidebarNav：领域加载失败显示"领域加载失败"与重试按钮（2d-1 新增） | ✅ 2026-12-02 |
 | C6 | StatusView：加载 / 空 / 失败，重试调用回调 | ✅ 2026-09-29 |
 | C7 | ChatComposer：Enter 发送；Shift+Enter 换行；输入法组合中不发；空白禁发；发送后清空并缩回 | ✅ 2026-09-29 |
 | C8 | MessageList：用户消息显示"关联：…"；回复中提示；失败有重试 | ✅ 2026-09-29 |
@@ -310,13 +314,13 @@ frontend/
 
 | 编号 | 场景 → 期望 | 状态 |
 |---|---|---|
-| P1 | 首页：轮播、新闻列表、活动入口；头版条数 = 有内容的领域数 | ✅ 2026-09-30 |
-| P2 | 切"精选文章" → `?type=精选文章`，轮播隐藏 | ✅ 2026-09-30 |
-| P3 | `/domain/AI` 只显示 AI；无内容领域显示空状态 | ✅ 2026-09-30 |
+| P1 | 首页：轮播、新闻列表、活动入口；头版条数 = 有内容的领域数 | ✅ 2026-12-02（2d-1 改写后重跑） |
+| P2 | 切"精选文章" → `?type=curated`，轮播隐藏 | ✅ 2026-12-02（2d-1 改写后重跑） |
+| P3 | `/domain/ai` 只显示 AI；`/domain/sports?type=people` 显示空状态 | ✅ 2026-12-02（2d-1 改写后重跑） |
 | P4 | 详情：重点摘要；分析先加载后显示，失败可重试；聊天上下文为本文；返回恢复列表与滚动 | ✅ 2026-09-30 |
-| P5 | 稍后阅读：空状态；收藏后出现；超过 24h 仍显示 | ✅ 2026-09-30 |
+| P5 | 稍后阅读：空状态；存入系统文件夹后出现；超过 24h 仍显示 | ✅ 2026-12-02（2d-1 改写后重跑） |
 | P6 | 活动：默认值、分类切换、提交后显示尚未接入 | ✅ 2026-09-30 |
-| P7 | 未知网址 → 404 | ✅ 2026-09-30 |
+| P7 | 未知网址、不存在的领域 slug（领域加载完后）→ 404 | ✅ 2026-12-02（2d-1 改写后重跑） |
 | P8 | "与 sig 深聊" → 打开详情、展开助手、焦点进入输入框 | ✅ 2026-09-30 |
 
 **端到端 V（1d，`e2e/visual.spec.ts`）**：尺寸 1440×900、1920×1080、1024×768、768×1024、390×844，每个尺寸是一个 Playwright 项目。V1、V4、V5 只在桌面（≥951）跑，V3 只在窄屏跑，V7 只在 ≤600 跑，V9 只在 1440 跑（需真实等待 9 秒）。

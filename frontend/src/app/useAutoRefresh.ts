@@ -41,7 +41,7 @@ export function useAutoRefresh(): RefreshStatusProps {
 
   const beginRefresh = useCallback(
     (manual: boolean) => {
-      mutateStart(undefined, {
+      mutateStart(manual ? 'manual' : 'auto', {
         onSuccess: (run) => refreshStore.getState().beginRun(run.id, manual), // 步骤 2 / Step 2
         onError: () => refreshStore.getState().markStartFailed(),
       })

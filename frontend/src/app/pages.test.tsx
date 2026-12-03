@@ -10,6 +10,7 @@ import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 import { isWithin24h } from '../lib/freshness'
 import { MAIN_CONTENT_ID } from '../lib/layoutIds'
+import { MOCK_SYSTEM_COLLECTION_ID } from '../services/mockApi'
 import { buildMockArticles } from '../services/mockData'
 import { uiStore } from '../state/uiStore'
 import { createTestApi, renderApp, setViewportMatches } from '../test/testUtils'
@@ -25,8 +26,8 @@ function cards(): HTMLElement[] {
 function domainsWithFreshNews(): number {
   const now = new Date()
   const domains = buildMockArticles(now)
-    .filter((article) => article.type === '新闻' && isWithin24h(new Date(article.publishedAt), now))
-    .map((article) => article.domain)
+    .filter((article) => article.contentType === 'news' && isWithin24h(new Date(article.publishedAt), now))
+    .map((article) => article.domain.slug)
   return new Set(domains).size
 }
 
@@ -48,19 +49,19 @@ describe('pages', () => {
 
     await user.click(screen.getByRole('button', { name: '精选文章' }))
 
-    expect(new URLSearchParams(router.state.location.search).get('type')).toBe('精选文章')
+    expect(new URLSearchParams(router.state.location.search).get('type')).toBe('curated')
     expect(screen.queryByRole('region', { name: '七个领域头版轮播' })).toBeNull()
     expect(cards().every((card) => within(card).queryByText('精选文章') !== null)).toBe(true)
   })
 
   it('P3: a domain page shows only that domain; an empty domain/type shows the empty state', async () => {
-    const aiPage = renderApp('/domain/AI')
+    const aiPage = renderApp('/domain/ai')
     expect(await screen.findByRole('heading', { level: 1, name: 'AI' })).toBeInTheDocument()
     await waitFor(() => expect(cards().length).toBeGreaterThan(0))
     expect(cards().every((card) => within(card).getAllByText('AI').length > 0)).toBe(true)
     aiPage.unmount()
 
-    renderApp('/domain/体育?type=名人动态')
+    renderApp('/domain/sports?type=people')
     expect(await screen.findByText('这个分类暂时没有内容。试试其他领域或内容类型。')).toBeInTheDocument()
   })
 
@@ -100,7 +101,7 @@ describe('pages', () => {
     expect(await screen.findByText('还没有收藏。点击内容旁的 ◇ 即可加入。')).toBeInTheDocument()
     unmount()
 
-    await api.setSaved('news-github-stale', true)
+    await api.saveToCollection(MOCK_SYSTEM_COLLECTION_ID, 'news-github-stale')
     renderApp('/', { api })
     await waitFor(() => expect(cards().length).toBeGreaterThan(0))
     const firstCardTitle = within(cards()[0]).getAllByRole('link')[0].textContent
@@ -129,8 +130,8 @@ describe('pages', () => {
     expect(screen.getByRole('heading', { name: '页面不存在' })).toBeInTheDocument()
     unknown.unmount()
 
-    renderApp('/domain/不存在的领域')
-    expect(screen.getByRole('heading', { name: '页面不存在' })).toBeInTheDocument()
+    renderApp('/domain/no-such-domain')
+    expect(await screen.findByRole('heading', { name: '页面不存在' })).toBeInTheDocument()
   })
 
   it('P8: "与 sig 深聊" opens the article, shows the assistant and focuses the input', async () => {

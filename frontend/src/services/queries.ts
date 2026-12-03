@@ -7,25 +7,35 @@
  * 包含 / Contents
  * - queryKeys：缓存键。/ cache keys.
  * - REFRESH_POLL_MS：更新进行中的轮询间隔。/ polling interval while a refresh runs.
- * - useFeed()、useArticle(id)、useArticleAnalysis(id)、useSaved()：读取。/ reads.
- * - useToggleSaved()：收藏（先改界面，失败回滚）；提示条由 features/feed/useSaveToggle 负责，数据层不依赖状态层。
- *   Optimistic save with rollback; toasts live in features/feed/useSaveToggle so services never import state.
- * - useStartRefresh()、useRefreshRun(runId)：发起更新与轮询状态。/ start and poll a refresh.
+ * - useDomains()、useFeed()、useArticle(id)、useArticleAnalysis(id)：读取。/ reads.
+ * - useCollections()、useSystemCollection()、useCollectionItems(id)：收藏夹读取；"稍后阅读"即系统文件夹。
+ *   Collection reads; "稍后阅读" is the system folder.
+ * - useToggleCollectionItem()：收藏 / 取消（先改界面，失败回滚）；提示条由 features/feed/useSaveToggle 负责，
+ *   数据层不依赖状态层。/ Optimistic save/unsave with rollback; toasts live in the feature layer.
+ * - useStartRefresh()、useRefreshRun(runId)：发起更新（带 auto / manual）与轮询状态。/ start and poll a refresh.
  * - useEventSearch(query)：活动搜索（query 为 null 时不请求）。/ event search, disabled when null.
  */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useApi } from './apiContext'
-import type { Article, EventQuery } from './types'
+import type { Article, CollectionItem, EventQuery, RefreshTrigger } from './types'
 
 export const REFRESH_POLL_MS = 1_000
 
 export const queryKeys = {
+  domains: ['domains'] as const,
   feed: ['feed'] as const,
   article: (articleId: string) => ['article', articleId] as const,
   analysis: (articleId: string) => ['analysis', articleId] as const,
-  saved: ['saved'] as const,
+  collections: ['collections'] as const,
+  collectionItems: (collectionId: string | null) => ['collectionItems', collectionId] as const,
   refreshRun: (runId: string | null) => ['refreshRun', runId] as const,
   events: (query: EventQuery | null) => ['events', query] as const,
+}
+
+/** 启用中的领域 / Active domains. */
+export function useDomains() {
+  const api = useApi()
+  return useQuery({ queryKey: queryKeys.domains, queryFn: () => api.getDomains() })
 }
 
 /** 信息流 / Feed. */
@@ -52,50 +62,75 @@ export function useArticleAnalysis(articleId: string) {
   })
 }
 
-/** 收藏列表 / Saved articles. */
-export function useSaved() {
+/** 收藏文件夹 / Collections. */
+export function useCollections() {
   const api = useApi()
-  return useQuery({ queryKey: queryKeys.saved, queryFn: () => api.listSaved() })
+  return useQuery({ queryKey: queryKeys.collections, queryFn: () => api.listCollections() })
 }
 
-interface ToggleSavedVariables {
+/**
+ * 系统文件夹（稍后阅读）/ The system folder.
+ * 输出 / Output: { systemCollection, query }；文件夹列表加载完成前 systemCollection 为 undefined。
+ *                systemCollection is undefined until the folder list has loaded.
+ */
+export function useSystemCollection() {
+  const query = useCollections()
+  const systemCollection = query.data?.find((collection) => collection.isSystem)
+  return { systemCollection, query }
+}
+
+/** 文件夹里的文章；collectionId 为 null 时不请求 / Items in a folder; disabled when null. */
+export function useCollectionItems(collectionId: string | null) {
+  const api = useApi()
+  return useQuery({
+    queryKey: queryKeys.collectionItems(collectionId),
+    queryFn: () => api.listCollectionItems(collectionId as string),
+    enabled: collectionId !== null,
+  })
+}
+
+interface ToggleCollectionItemVariables {
+  collectionId: string
   article: Article
   saved: boolean
 }
 
 /**
- * 收藏切换 / Toggle saved.
- * 输出 / Output: useMutation；调用 mutate({ article, saved })。
+ * 收藏 / 取消收藏 / Save or unsave.
+ * 输出 / Output: useMutation；调用 mutate({ collectionId, article, saved })。
  * 步骤 / Steps
- * 1. onMutate：暂停收藏列表的请求，记下旧列表，立即把界面改成目标状态（乐观更新）。
- *    Pause saved-list fetches, snapshot it, and apply the target state immediately.
- * 2. mutationFn：调用 api.setSaved。/ Call api.setSaved.
+ * 1. onMutate：暂停该文件夹的请求，记下旧列表，立即把界面改成目标状态（乐观更新）。
+ *    Pause that folder's fetches, snapshot it, and apply the target state immediately.
+ * 2. mutationFn：saved 为 true 调 saveToCollection，否则 removeFromCollection。
  * 3. onError：恢复旧列表。/ Restore the snapshot.
- * 4. onSettled：触发重新获取收藏列表但不等待它完成——若返回该 Promise，调用方的 onSuccess / onError
- *    （提示条）会被推迟到重新获取结束之后。
- *    Trigger a saved-list refetch without awaiting it; returning the promise would delay the caller's
- *    onSuccess / onError (toasts) until the refetch finishes.
+ * 4. onSettled：触发重新获取该文件夹与文件夹列表（数量会变），但不等待——否则调用方的提示条会被推迟。
+ *    Refetch the folder and the folder list without awaiting, so the caller's toasts are not delayed.
  */
-export function useToggleSaved() {
+export function useToggleCollectionItem() {
   const api = useApi()
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: ({ article, saved }: ToggleSavedVariables) => api.setSaved(article.id, saved), // 步骤 2
-    onMutate: async ({ article, saved }: ToggleSavedVariables) => {
-      await queryClient.cancelQueries({ queryKey: queryKeys.saved }) // 步骤 1 / Step 1
-      const previousSaved = queryClient.getQueryData<Article[]>(queryKeys.saved)
-      queryClient.setQueryData<Article[]>(queryKeys.saved, (current = []) => {
-        const withoutArticle = current.filter((item) => item.id !== article.id)
-        return saved ? [article, ...withoutArticle] : withoutArticle
+    mutationFn: async ({ collectionId, article, saved }: ToggleCollectionItemVariables): Promise<void> => {
+      if (saved) await api.saveToCollection(collectionId, article.id) // 步骤 2 / Step 2
+      else await api.removeFromCollection(collectionId, article.id)
+    },
+    onMutate: async ({ collectionId, article, saved }: ToggleCollectionItemVariables) => {
+      const itemsKey = queryKeys.collectionItems(collectionId)
+      await queryClient.cancelQueries({ queryKey: itemsKey }) // 步骤 1 / Step 1
+      const previousItems = queryClient.getQueryData<CollectionItem[]>(itemsKey)
+      queryClient.setQueryData<CollectionItem[]>(itemsKey, (current = []) => {
+        const withoutArticle = current.filter((item) => item.article.id !== article.id)
+        return saved ? [{ article, addedAt: new Date().toISOString(), note: '' }, ...withoutArticle] : withoutArticle
       })
-      return { previousSaved }
+      return { previousItems }
     },
-    onError: (_error, _variables, context) => {
-      queryClient.setQueryData(queryKeys.saved, context?.previousSaved) // 步骤 3 / Step 3
+    onError: (_error, { collectionId }, context) => {
+      queryClient.setQueryData(queryKeys.collectionItems(collectionId), context?.previousItems) // 步骤 3 / Step 3
     },
-    onSettled: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.saved }) // 步骤 4 / Step 4
+    onSettled: (_result, _error, { collectionId }) => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.collectionItems(collectionId) }) // 步骤 4 / Step 4
+      void queryClient.invalidateQueries({ queryKey: queryKeys.collections })
     },
   })
 }
@@ -103,7 +138,7 @@ export function useToggleSaved() {
 /** 发起后台更新 / Start a background refresh. */
 export function useStartRefresh() {
   const api = useApi()
-  return useMutation({ mutationFn: () => api.startRefresh() })
+  return useMutation({ mutationFn: (trigger: RefreshTrigger) => api.startRefresh(trigger) })
 }
 
 /**

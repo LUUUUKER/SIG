@@ -1,34 +1,53 @@
 /**
  * 概览 / Overview
- * 数据类型：前端与数据层（现为 mock，阶段 2 为后端 API）之间约定的对象结构。时间一律用 ISO 字符串，便于 JSON 与本地存储。
- * Data types shared between the UI and the data layer (mock now, backend API from phase 2).
- * Timestamps are ISO strings so they serialize cleanly to JSON and local storage.
+ * 数据类型：前端与数据层之间约定的对象结构，与后端接口（backend/app/schemas）逐字段一致。时间一律用 ISO 字符串。
+ * Data types shared between the UI and the data layer, field-for-field identical to the backend API
+ * (backend/app/schemas). Timestamps are ISO strings.
  *
  * 包含 / Contents
- * - Source、Article、ArticleAnalysis：内容与来源。/ content and sources.
+ * - DomainInfo、DomainRef：领域（列表项）与文章所属领域。/ a domain and an article's domain.
+ * - Source、Article、ArticleAnalysis：内容与原文链接。/ content and original links.
+ * - Collection、CollectionItem：收藏文件夹与其中的文章。/ folders and saved articles.
  * - Feed：一次取回的信息流（上次更新时间、文章、头版）。/ the feed snapshot.
  * - RefreshRun：一次后台更新的状态。/ one background refresh.
  * - EventSearchResult：活动搜索结果（阶段 1 恒为"尚未接入"）。/ event search result.
  * - ContextRef、ChatMessage、ChatRequest、ChatReply：对话相关。/ chat objects.
- * - 重新导出 Domain、ContentType、EventQuery。/ re-exports.
+ * - 重新导出 ContentTypeCode、EventQuery。/ re-exports.
  */
 
-import type { ContentType, Domain } from '../lib/domains'
+import type { ContentTypeCode } from '../lib/contentTypes'
 import type { EventQuery } from '../lib/eventFilters'
 
-export type { ContentType, Domain, EventQuery }
+export type { ContentTypeCode, EventQuery }
+
+export interface DomainInfo {
+  id: string
+  /** 网址使用的稳定标识，创建后不变。/ stable URL identifier, never changes. */
+  slug: string
+  name: string
+  mark: string
+  description: string
+  sortOrder: number
+  archivedAt: string | null
+}
+
+export interface DomainRef {
+  slug: string
+  name: string
+  mark: string
+}
 
 export interface Source {
   url: string
   publisher: string
   title: string
-  publishedAt: string
+  publishedAt: string | null
 }
 
 export interface Article {
   id: string
-  domain: Domain
-  type: ContentType
+  domain: DomainRef
+  contentType: ContentTypeCode
   title: string
   summary: string
   keyPoints: string[]
@@ -51,7 +70,25 @@ export interface ArticleAnalysis {
   articleId: string
   analysis: string
   openQuestions: string
+  /** 生成方式，例如 demo；阶段 3 起为模型名。/ how it was generated, e.g. demo. */
+  generator: string
   isDemo: boolean
+}
+
+export interface Collection {
+  id: string
+  name: string
+  description: string
+  /** 系统文件夹即"稍后阅读"，不能改名或删除。/ the system folder is "稍后阅读". */
+  isSystem: boolean
+  sortOrder: number
+  itemCount: number
+}
+
+export interface CollectionItem {
+  article: Article
+  addedAt: string
+  note: string
 }
 
 export interface Feed {
@@ -61,10 +98,12 @@ export interface Feed {
 }
 
 export type RefreshRunStatus = 'running' | 'succeeded' | 'failed'
+export type RefreshTrigger = 'auto' | 'manual'
 
 export interface RefreshRun {
   id: string
   status: RefreshRunStatus
+  triggeredBy: RefreshTrigger
   startedAt: string
   finishedAt: string | null
   newArticleCount: number

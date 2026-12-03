@@ -122,13 +122,13 @@ export function HeadlineCarousel({ headlines }: HeadlineCarouselProps) {
               key={article.id}
               className={styles.slide}
               aria-roledescription="幻灯片"
-              aria-label={`${slideIndex + 1} / ${headlines.length} ${article.domain}`}
+              aria-label={`${slideIndex + 1} / ${headlines.length} ${article.domain.name}`}
               inert={slideIndex !== index}
             >
               <div className={styles.heroArt} aria-hidden="true" />
               <div className={styles.heroCopy}>
                 <div className={styles.meta}>
-                  <span className={styles.tag}>{article.domain} / 头版</span>
+                  <span className={styles.tag}>{article.domain.name} / 头版</span>
                   <span>深读 {article.readingMinutes} 分钟</span>
                   {article.isDemo && <span>演示</span>}
                 </div>
@@ -156,10 +156,10 @@ export function HeadlineCarousel({ headlines }: HeadlineCarouselProps) {
               key={article.id}
               type="button"
               aria-pressed={slideIndex === index}
-              aria-label={`查看${article.domain}头版`}
+              aria-label={`查看${article.domain.name}头版`}
               onClick={() => carousel.goTo(slideIndex)}
             >
-              {article.domain}
+              {article.domain.name}
             </button>
           ))}
         </div>

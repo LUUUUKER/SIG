@@ -6,9 +6,9 @@
  *
  * 包含 / Contents
  * - PERSONAL_LINKS：为你精选、稍后阅读、近期活动。/ personal entries.
- * - domainPath(domain, contentType)：生成领域链接。/ build a domain link.
+ * - domainPath(domainSlug, contentType)：生成领域链接（slug + 类型代码）。/ build a domain link.
  */
-import { DEFAULT_CONTENT_TYPE, type ContentType, type Domain } from '../../lib/domains'
+import { DEFAULT_CONTENT_TYPE, type ContentTypeCode } from '../../lib/contentTypes'
 
 export const PERSONAL_LINKS = [
   { to: '/', label: '为你精选', mark: '◉' },
@@ -18,11 +18,11 @@ export const PERSONAL_LINKS = [
 
 /**
  * 领域链接 / Domain link.
- * 输入 / Input: domain、contentType。
- * 输出 / Output: "/domain/<领域>"；非默认类型时附加 "?type=<类型>"。
- *                "/domain/<domain>", plus "?type=<type>" when not the default type.
+ * 输入 / Input: domainSlug（领域的稳定标识）、contentType（类型代码）。
+ * 输出 / Output: "/domain/<slug>"；非默认类型时附加 "?type=<代码>"，例如 /domain/ai?type=curated。
+ *                "/domain/<slug>", plus "?type=<code>" when not the default type.
  */
-export function domainPath(domain: Domain, contentType: ContentType): string {
-  const path = `/domain/${encodeURIComponent(domain)}`
+export function domainPath(domainSlug: string, contentType: ContentTypeCode): string {
+  const path = `/domain/${encodeURIComponent(domainSlug)}`
   return contentType === DEFAULT_CONTENT_TYPE ? path : `${path}?type=${encodeURIComponent(contentType)}`
 }

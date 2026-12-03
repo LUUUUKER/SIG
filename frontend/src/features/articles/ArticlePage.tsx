@@ -13,6 +13,7 @@
 import { useEffect } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router'
 import { StatusView } from '../../components/StatusView'
+import { CONTENT_TYPE_LABELS } from '../../lib/contentTypes'
 import { MAIN_CONTENT_ID } from '../../lib/layoutIds'
 import { NotFoundError } from '../../services/errors'
 import { useArticle, useArticleAnalysis } from '../../services/queries'
@@ -115,7 +116,7 @@ export function ArticlePage() {
       {backButton}
       <div className={styles.meta}>
         <span className={styles.tag}>
-          {data.domain} / {data.type}
+          {data.domain.name} / {CONTENT_TYPE_LABELS[data.contentType]}
         </span>
         <span>深读 {data.readingMinutes} 分钟</span>
         {data.isDemo && <span>演示</span>}

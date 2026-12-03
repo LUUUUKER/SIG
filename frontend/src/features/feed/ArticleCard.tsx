@@ -10,6 +10,7 @@
  */
 import { Link } from 'react-router'
 import { BADGE_LABELS, type Badge } from '../../lib/badges'
+import { CONTENT_TYPE_LABELS } from '../../lib/contentTypes'
 import type { Article } from '../../services/types'
 import styles from './Feed.module.css'
 
@@ -36,8 +37,8 @@ export function ArticleCard({ article, index, badge, saved, onToggleSave, onDisc
       <span className={styles.number}>{String(index + 1).padStart(2, '0')}</span>
       <div>
         <div className={styles.meta}>
-          <span className={styles.tag}>{article.domain}</span>
-          <span>{article.type}</span>
+          <span className={styles.tag}>{article.domain.name}</span>
+          <span>{CONTENT_TYPE_LABELS[article.contentType]}</span>
           <span>深读 {article.readingMinutes} 分钟</span>
           {badge !== null && (
             <span className={styles.badge} data-badge={badge}>

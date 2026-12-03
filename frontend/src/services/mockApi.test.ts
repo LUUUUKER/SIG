@@ -1,13 +1,15 @@
 /**
  * 概览 / Overview
- * 演示 API 测试 S1–S6：信息流过滤、收藏、模拟更新、活动搜索、演示对话、找不到的对象。
- * Tests S1–S6 for the mock API: feed filtering, saving, simulated refresh, events, chat, not-found.
+ * 演示 API 测试 S1–S6：信息流过滤、系统文件夹收藏、模拟更新、活动搜索、演示对话、找不到的对象。
+ * Tests S1–S6 for the mock API: feed filtering, saving to the system folder, simulated refresh, events,
+ * chat, not-found.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { isWithin24h } from '../lib/freshness'
 import { pickHeadlines } from '../lib/headlines'
 import { ApiError, NotFoundError } from './errors'
-import { createMockApi } from './mockApi'
+import { createMockApi, MOCK_SYSTEM_COLLECTION_ID } from './mockApi'
+import { MOCK_DOMAINS } from './mockData'
 import type { ContextRef } from './types'
 
 const NOW = new Date('2026-09-29T19:00:00Z')
@@ -32,31 +34,45 @@ describe('mockApi.getFeed', () => {
   it('S1: keeps news and people updates inside 24h, marks everything demo, derives headlines', async () => {
     const feed = await makeApi().getFeed()
 
-    const timeBound = feed.articles.filter((item) => item.type !== '精选文章')
+    const timeBound = feed.articles.filter((item) => item.contentType !== 'curated')
     expect(timeBound.length).toBeGreaterThan(0)
     expect(timeBound.every((item) => isWithin24h(new Date(item.publishedAt), NOW))).toBe(true)
     expect(feed.articles.some((item) => item.id === 'news-github-stale')).toBe(false)
-    expect(feed.articles.some((item) => item.type === '精选文章')).toBe(true)
+    expect(feed.articles.some((item) => item.contentType === 'curated')).toBe(true)
     expect(feed.articles.every((item) => item.isDemo)).toBe(true)
     expect(feed.headlines.map((item) => item.id)).toEqual(
-      pickHeadlines(feed.articles, NOW).map((item) => item.id),
+      pickHeadlines(
+        feed.articles,
+        NOW,
+        MOCK_DOMAINS.map((domain) => domain.slug),
+      ).map((item) => item.id),
     )
   })
 })
 
-describe('mockApi saving', () => {
-  it('S2: saves and unsaves, and a simulated failure rejects without changing state', async () => {
+describe('mockApi collections', () => {
+  it('S2: saves into the system folder idempotently, counts items, fails on request, and unsaves', async () => {
     const api = makeApi()
+    const folderId = MOCK_SYSTEM_COLLECTION_ID
+    const itemIds = async () => (await api.listCollectionItems(folderId)).map((item) => item.article.id)
 
-    await api.setSaved('news-ai-agents', true)
-    expect((await api.listSaved()).map((item) => item.id)).toEqual(['news-ai-agents'])
+    const [systemFolder] = await api.listCollections()
+    expect(systemFolder).toMatchObject({ id: folderId, name: '稍后阅读', isSystem: true, itemCount: 0 })
 
-    api.configureMock({ failNext: 'setSaved' })
-    await expect(api.setSaved('news-sports-nba', true)).rejects.toBeInstanceOf(ApiError)
-    expect((await api.listSaved()).map((item) => item.id)).toEqual(['news-ai-agents'])
+    const first = await api.saveToCollection(folderId, 'news-ai-agents')
+    const again = await api.saveToCollection(folderId, 'news-ai-agents') // 幂等 / idempotent
+    expect(again.addedAt).toBe(first.addedAt)
+    expect(await itemIds()).toEqual(['news-ai-agents'])
+    expect((await api.listCollections())[0].itemCount).toBe(1)
 
-    await api.setSaved('news-ai-agents', false)
-    expect(await api.listSaved()).toEqual([])
+    api.configureMock({ failNext: 'saveToCollection' })
+    await expect(api.saveToCollection(folderId, 'news-sports-nba')).rejects.toBeInstanceOf(ApiError)
+    expect(await itemIds()).toEqual(['news-ai-agents'])
+
+    await api.removeFromCollection(folderId, 'news-ai-agents')
+    await api.removeFromCollection(folderId, 'news-ai-agents') // 幂等 / idempotent
+    expect(await itemIds()).toEqual([])
+    await expect(api.listCollectionItems('missing-folder')).rejects.toBeInstanceOf(NotFoundError)
   })
 })
 
@@ -66,9 +82,10 @@ describe('mockApi refresh', () => {
     const api = makeApi()
     const before = await api.getFeed()
 
-    const run = await api.startRefresh()
+    const run = await api.startRefresh('manual')
     expect(run.status).toBe('running')
-    expect((await api.startRefresh()).id).toBe(run.id) // 进行中不重复发起 / no duplicate while running
+    expect(run.triggeredBy).toBe('manual')
+    expect((await api.startRefresh('auto')).id).toBe(run.id) // 进行中不重复发起 / no duplicate while running
 
     vi.advanceTimersByTime(REFRESH_DURATION_MS)
     const finished = await api.getRefreshStatus(run.id)
@@ -87,7 +104,7 @@ describe('mockApi refresh', () => {
     const before = await api.getFeed()
 
     api.configureMock({ failNext: 'startRefresh' })
-    const run = await api.startRefresh()
+    const run = await api.startRefresh('auto')
     vi.advanceTimersByTime(REFRESH_DURATION_MS)
 
     const finished = await api.getRefreshStatus(run.id)

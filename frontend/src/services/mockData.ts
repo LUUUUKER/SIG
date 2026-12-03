@@ -6,21 +6,50 @@
  * N hours", so the 24h window and badges work on any day. Every item is marked isDemo; none is real reporting.
  *
  * 包含 / Contents
+ * - MOCK_DOMAINS、domainRef(slug)：演示领域（与后端默认一致）及文章里的领域引用。/ demo domains and refs.
  * - buildMockArticles(now)：初始演示内容（七领域新闻、一条已超 24h 的新闻、名人动态、精选文章）。
  *   Initial demo content (news for all seven domains, one stale news item, people updates, long reads).
  * - buildRefreshBatch(completedAt)：模拟一次后台更新新增的内容。/ Items added by a simulated refresh.
  * - buildDemoAnalysis(article)：详情页"AI 分析"的演示文本。/ Demo text for the analysis section.
  */
 
-import type { ContentType, Domain } from '../lib/domains'
-import type { Article, ArticleAnalysis } from './types'
+import type { ContentTypeCode } from '../lib/contentTypes'
+import type { Article, ArticleAnalysis, DomainInfo, DomainRef } from './types'
 
 const MILLISECONDS_PER_HOUR = 3_600_000
 
+/** 演示领域：与后端默认领域一致（slug、名称、符号、顺序）。/ Demo domains matching the backend defaults. */
+export const MOCK_DOMAINS: DomainInfo[] = [
+  { slug: 'ai', name: 'AI', mark: '✳' },
+  { slug: 'tech', name: '科技', mark: '⌘' },
+  { slug: 'github', name: 'GitHub', mark: '⌥' },
+  { slug: 'finance', name: '金融', mark: '↗' },
+  { slug: 'us-china', name: '中美政治', mark: '◎' },
+  { slug: 'sports', name: '体育', mark: '◌' },
+  { slug: 'film', name: '影视', mark: '▤' },
+].map((domain, index) => ({
+  ...domain,
+  id: `mock-domain-${domain.slug}`,
+  description: '演示领域',
+  sortOrder: (index + 1) * 10,
+  archivedAt: null,
+}))
+
+/**
+ * 领域引用 / Domain reference.
+ * 输入 / Input: slug。输出 / Output: 文章里使用的 {slug, name, mark}。/ the article's domain reference.
+ */
+export function domainRef(slug: string): DomainRef {
+  const domain = MOCK_DOMAINS.find((item) => item.slug === slug)
+  if (domain === undefined) throw new Error(`unknown mock domain: ${slug}`)
+  return { slug: domain.slug, name: domain.name, mark: domain.mark }
+}
+
 interface ArticleSeed {
   id: string
-  domain: Domain
-  type: ContentType
+  /** 领域 slug / domain slug */
+  domain: string
+  contentType: ContentTypeCode
   title: string
   summary: string
   keyPoints: string[]
@@ -42,8 +71,8 @@ const DEMO_KEY_POINTS = [
 const NEWS_SEEDS: ArticleSeed[] = [
   {
     id: 'news-ai-agents',
-    domain: 'AI',
-    type: '新闻',
+    domain: 'ai',
+    contentType: 'news',
     title: '当 AI 开始替你行动，谁来决定它的边界？',
     summary: '从回答问题到调用工具，Agent 的变化不只发生在模型能力上。权限、可追踪性与人的控制权，正在成为产品设计中更重要的问题。',
     keyPoints: [
@@ -60,8 +89,8 @@ const NEWS_SEEDS: ArticleSeed[] = [
   },
   {
     id: 'news-ai-landing',
-    domain: 'AI',
-    type: '新闻',
+    domain: 'ai',
+    contentType: 'news',
     title: '从演示到落地，AI 产品还需要跨过哪些门槛？',
     summary: '头版专题演示 · 从原始资料出发，梳理关键问题、不同观点与值得继续观察的变化。',
     keyPoints: DEMO_KEY_POINTS,
@@ -73,8 +102,8 @@ const NEWS_SEEDS: ArticleSeed[] = [
   },
   {
     id: 'news-tech-ecosystem',
-    domain: '科技',
-    type: '新闻',
+    domain: 'tech',
+    contentType: 'news',
     title: '设备之外，生态如何影响我们的选择？',
     summary: '连接性、可维修性与长期支持，让一次购买成为对整套使用体验的选择。',
     keyPoints: DEMO_KEY_POINTS,
@@ -86,8 +115,8 @@ const NEWS_SEEDS: ArticleSeed[] = [
   },
   {
     id: 'news-github-stars',
-    domain: 'GitHub',
-    type: '新闻',
+    domain: 'github',
+    contentType: 'news',
     title: '一个开源项目，值得关注的不只是 Star 数',
     summary: '从文档、维护节奏到真实使用场景：如何判断一个项目是否值得加入你的工具箱。',
     keyPoints: DEMO_KEY_POINTS,
@@ -99,8 +128,8 @@ const NEWS_SEEDS: ArticleSeed[] = [
   },
   {
     id: 'news-github-stale',
-    domain: 'GitHub',
-    type: '新闻',
+    domain: 'github',
+    contentType: 'news',
     title: '开源协作如何把一个想法变成可靠的工具？',
     summary: '演示用的过期条目：发布已超过 24 小时，不应出现在信息流中。',
     keyPoints: DEMO_KEY_POINTS,
@@ -112,8 +141,8 @@ const NEWS_SEEDS: ArticleSeed[] = [
   },
   {
     id: 'news-finance-capex',
-    domain: '金融',
-    type: '新闻',
+    domain: 'finance',
+    contentType: 'news',
     title: '从算力到现金流：如何阅读科技公司的投入',
     summary: '把资本支出、收入和实际需求放在一起，理解一家公司正在押注怎样的未来。',
     keyPoints: DEMO_KEY_POINTS,
@@ -125,8 +154,8 @@ const NEWS_SEEDS: ArticleSeed[] = [
   },
   {
     id: 'news-policy-source',
-    domain: '中美政治',
-    type: '新闻',
+    domain: 'us-china',
+    contentType: 'news',
     title: '阅读一项科技政策，从原文与实施范围开始',
     summary: '区分政策提议、正式发布与实际生效，再比较不同利益相关方的解读。',
     keyPoints: DEMO_KEY_POINTS,
@@ -138,8 +167,8 @@ const NEWS_SEEDS: ArticleSeed[] = [
   },
   {
     id: 'news-sports-nba',
-    domain: '体育',
-    type: '新闻',
+    domain: 'sports',
+    contentType: 'news',
     title: '看懂一场 NBA 比赛，比分之外还有什么？',
     summary: '回合节奏、轮换方式和空间分布，往往比一张赛后数据表更能解释球队如何获胜。',
     keyPoints: DEMO_KEY_POINTS,
@@ -151,8 +180,8 @@ const NEWS_SEEDS: ArticleSeed[] = [
   },
   {
     id: 'news-film-weekend',
-    domain: '影视',
-    type: '新闻',
+    domain: 'film',
+    contentType: 'news',
     title: '周末观影：给一部电影留出完整的注意力',
     summary: '按叙事风格和观看心情挑选电影，区分院线上映、流媒体可看与值得重温的作品。',
     keyPoints: DEMO_KEY_POINTS,
@@ -167,8 +196,8 @@ const NEWS_SEEDS: ArticleSeed[] = [
 const PEOPLE_SEEDS: ArticleSeed[] = [
   {
     id: 'people-ai-researchers',
-    domain: 'AI',
-    type: '名人动态',
+    domain: 'ai',
+    contentType: 'people',
     title: '从研究者的公开表达，理解他们正在思考的问题',
     summary: '关注公开演讲、研究文章与作品本身。把原话、媒体转述和我们的理解分开。',
     keyPoints: DEMO_KEY_POINTS,
@@ -180,31 +209,31 @@ const PEOPLE_SEEDS: ArticleSeed[] = [
   },
 ]
 
-const CURATED_TITLES: Record<Domain, string> = {
-  AI: '从工具到伙伴：理解 Agent 的设计边界',
-  科技: '技术改变生活之前，我们该问哪些问题？',
-  GitHub: '读懂一个开源项目：从 README 到真实使用',
-  金融: '理解风险，比追逐预测更重要',
-  中美政治: '怎样阅读政策原文，而不被标题带走',
-  体育: '从战术与空间，重新看懂一场比赛',
-  影视: '镜头之外：理解一部电影的表达',
+const CURATED_TITLES: Record<string, string> = {
+  'ai': '从工具到伙伴：理解 Agent 的设计边界',
+  'tech': '技术改变生活之前，我们该问哪些问题？',
+  'github': '读懂一个开源项目：从 README 到真实使用',
+  'finance': '理解风险，比追逐预测更重要',
+  'us-china': '怎样阅读政策原文，而不被标题带走',
+  'sports': '从战术与空间，重新看懂一场比赛',
+  'film': '镜头之外：理解一部电影的表达',
 }
 
-const CURATED_REFERENCE_URLS: Record<Domain, string> = {
-  AI: 'https://www.anthropic.com/engineering/building-effective-agents',
-  科技: 'https://www.ifixit.com/News',
-  GitHub: 'https://opensource.guide/how-to-contribute/',
-  金融: 'https://www.investor.gov/',
-  中美政治: 'https://www.federalregister.gov/',
-  体育: 'https://www.nba.com/stats',
-  影视: 'https://www.bfi.org.uk/',
+const CURATED_REFERENCE_URLS: Record<string, string> = {
+  'ai': 'https://www.anthropic.com/engineering/building-effective-agents',
+  'tech': 'https://www.ifixit.com/News',
+  'github': 'https://opensource.guide/how-to-contribute/',
+  'finance': 'https://www.investor.gov/',
+  'us-china': 'https://www.federalregister.gov/',
+  'sports': 'https://www.nba.com/stats',
+  'film': 'https://www.bfi.org.uk/',
 }
 
 /** 精选文章种子：不受 24h 限制，故意设为几天前。/ Long reads are exempt from 24h, so they are days old. */
-const CURATED_SEEDS: ArticleSeed[] = (Object.keys(CURATED_TITLES) as Domain[]).map((domain, index) => ({
+const CURATED_SEEDS: ArticleSeed[] = Object.keys(CURATED_TITLES).map((domain, index) => ({
   id: `curated-${index + 1}`,
   domain,
-  type: '精选文章',
+  contentType: 'curated',
   title: CURATED_TITLES[domain],
   summary: '精选长文样稿 · 聚焦长期值得理解的问题，保留关键摘要、背景分析与参考资料，适合慢下来阅读。',
   keyPoints: [
@@ -221,8 +250,8 @@ const CURATED_SEEDS: ArticleSeed[] = (Object.keys(CURATED_TITLES) as Domain[]).m
 const REFRESH_SEEDS: ArticleSeed[] = [
   {
     id: 'refresh-finance-report',
-    domain: '金融',
-    type: '新闻',
+    domain: 'finance',
+    contentType: 'news',
     title: '看懂一份财报，先找到真正的收入来源',
     summary: '更新演示 · 本条由模拟后台更新加入，用来展示「新」标记与"有 N 条新内容"提示。',
     keyPoints: DEMO_KEY_POINTS,
@@ -234,8 +263,8 @@ const REFRESH_SEEDS: ArticleSeed[] = [
   },
   {
     id: 'refresh-sports-review',
-    domain: '体育',
-    type: '新闻',
+    domain: 'sports',
+    contentType: 'news',
     title: '当比赛结束，哪些细节值得重新回看？',
     summary: '更新演示 · 本条由模拟后台更新加入，用来展示「新」标记与"有 N 条新内容"提示。',
     keyPoints: DEMO_KEY_POINTS,
@@ -247,8 +276,8 @@ const REFRESH_SEEDS: ArticleSeed[] = [
   },
   {
     id: 'refresh-film-editing',
-    domain: '影视',
-    type: '新闻',
+    domain: 'film',
+    contentType: 'news',
     title: '声音、节奏与剪辑，如何共同塑造一场戏？',
     summary: '更新演示 · 本条由模拟后台更新加入，用来展示「新」标记与"有 N 条新内容"提示。',
     keyPoints: DEMO_KEY_POINTS,
@@ -275,8 +304,8 @@ function seedToArticle(seed: ArticleSeed, reference: Date): Article {
   const publishedAt = hoursBefore(reference, seed.hoursAgo)
   return {
     id: seed.id,
-    domain: seed.domain,
-    type: seed.type,
+    domain: domainRef(seed.domain),
+    contentType: seed.contentType,
     title: seed.title,
     summary: seed.summary,
     keyPoints: seed.keyPoints,
@@ -327,6 +356,7 @@ export function buildDemoAnalysis(article: Article): ArticleAnalysis {
       '（演示）一个有用的解读，应先说明证据能够支持什么，再讨论可能的影响。将事实、不同观点与分析分开，让你既能快速理解，也能回到来源作出自己的判断。',
     openQuestions:
       '这件事与之前的进展有什么不同？哪些说法有原始资料支持？如果出现新的证据，判断需要怎样改变？这些问题都可以在右侧继续和 sig 讨论。',
+    generator: 'demo',
     isDemo: true,
   }
 }
