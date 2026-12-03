@@ -7,6 +7,8 @@
  *
  * 包含 / Contents
  * - MOCK_DOMAINS、domainRef(slug)：演示领域（与后端默认一致）及文章里的领域引用。/ demo domains and refs.
+ * - buildMockSources(createdAt)（2e-2）：8 个演示信息源，与后端演示信息源一致（类型网页、各带一个领域标签、
+ *   尚未抓取）。/ The 8 demo sources matching the backend's.
  * - buildMockArticles(now)：初始演示内容（七领域新闻、一条已超 24h 的新闻、名人动态、精选文章）。
  *   Initial demo content (news for all seven domains, one stale news item, people updates, long reads).
  * - buildRefreshBatch(completedAt)：模拟一次后台更新新增的内容。/ Items added by a simulated refresh.
@@ -14,7 +16,7 @@
  */
 
 import type { ContentTypeCode } from '../lib/contentTypes'
-import type { Article, ArticleAnalysis, DomainInfo, DomainRef } from './types'
+import type { Article, ArticleAnalysis, DomainInfo, DomainRef, SourceInfo } from './types'
 
 const MILLISECONDS_PER_HOUR = 3_600_000
 
@@ -34,6 +36,42 @@ export const MOCK_DOMAINS: DomainInfo[] = [
   sortOrder: (index + 1) * 10,
   archivedAt: null,
 }))
+
+/** 演示信息源：名称、网址、领域 slug（与后端 demo_content.DEMO_SOURCES 一致）。/ Demo sources. */
+const DEMO_SOURCE_SEEDS: { name: string; url: string; domainSlug: string }[] = [
+  { name: 'Anthropic Engineering', url: 'https://www.anthropic.com/engineering', domainSlug: 'ai' },
+  { name: 'Stanford HAI', url: 'https://hai.stanford.edu/news', domainSlug: 'ai' },
+  { name: 'iFixit News', url: 'https://www.ifixit.com/News', domainSlug: 'tech' },
+  { name: 'Open Source Guides', url: 'https://opensource.guide/', domainSlug: 'github' },
+  { name: 'Investor.gov', url: 'https://www.investor.gov/', domainSlug: 'finance' },
+  { name: 'Federal Register', url: 'https://www.federalregister.gov/', domainSlug: 'us-china' },
+  { name: 'NBA Stats', url: 'https://www.nba.com/stats', domainSlug: 'sports' },
+  { name: 'BFI', url: 'https://www.bfi.org.uk/', domainSlug: 'film' },
+]
+
+/**
+ * 演示信息源 / Demo sources.
+ * 输入 / Input: createdAt —— 创建时间（ISO）。输出 / Output: 8 个信息源，id 为 mock-source-<序号>。
+ */
+export function buildMockSources(createdAt: string): SourceInfo[] {
+  return DEMO_SOURCE_SEEDS.map((seed, index) => {
+    const domain = MOCK_DOMAINS.find((item) => item.slug === seed.domainSlug)!
+    return {
+      id: `mock-source-${index + 1}`,
+      name: seed.name,
+      url: seed.url,
+      kind: 'web',
+      enabled: true,
+      isGeneral: false,
+      notes: '演示信息源',
+      domains: [{ id: domain.id, slug: domain.slug, name: domain.name }],
+      lastFetchedAt: null,
+      lastFetchStatus: null,
+      lastFetchError: null,
+      createdAt,
+    }
+  })
+}
 
 /**
  * 领域引用 / Domain reference.

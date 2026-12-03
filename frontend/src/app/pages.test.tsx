@@ -1,7 +1,7 @@
 /**
  * 概览 / Overview
  * 页面集成测试 P1–P9：真实路由 + 全新 mock API，覆盖首页、内容类型、领域页、文章详情、稍后阅读、活动页、
- * 404、"与 sig 深聊"与管理页入口（P9，2e-1）。
+ * 404、"与 sig 深聊"与管理页入口（P9，2e-1；2e-2 起信息源子页显示表格）。
  * Page integration tests P1–P8 with the real router and a fresh mock API: home, content types,
  * domains, article detail, saved, events, 404 and "discuss with sig".
  */
@@ -152,7 +152,7 @@ describe('pages', () => {
 
     expect(router.state.location.pathname).toBe('/manage/sources')
     expect(within(tabs).getByRole('link', { name: '信息源' })).toHaveAttribute('aria-current', 'page')
-    expect(screen.getByText('信息源管理将在下一步（阶段 2e-2）加入。')).toBeInTheDocument()
+    expect(await screen.findByRole('table', { name: '信息源' })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: '信息源与领域' })).toHaveAttribute('aria-current', 'page')
   })
 

@@ -12,19 +12,25 @@
  * - MOCK_SYSTEM_COLLECTION_ID：演示中"稍后阅读"系统文件夹的 ID。/ id of the demo system folder.
  * - createMockApi(options)：创建实例。/ build an instance.
  *   内部函数 / Internal: simulateLatency、failIfRequested、findArticle、findCollection、completeRefresh；
- *   2e-1 领域管理：activeDomains、findDomain、activeNameTaken、uniqueSlug、assertValidDraft、syncArticleDomainRefs。
+ *   2e-1 领域管理：activeDomains、findDomain、activeNameTaken、uniqueSlug、assertValidDraft、syncDomainRefs；
+ *   2e-2 信息源：sortedSources、findSource、normalizeUrl、resolveDomainTags、assertValidSource。
  * - 领域（2e-1）：内存中可修改，模拟后端规则——启用领域不能重名（409）、slug 由名称生成且不变、新建排最后、
  *   归档后从 getDomains 与信息流中消失、恢复时名称被占用（409）、重排必须恰好是全部启用领域（422）。
  *   Domains are mutable in memory and mirror the backend rules (409 on duplicate active names, stable
  *   slugs, archive hides the domain and its articles, 409 on restore clashes, 422 on bad reorder lists).
+ * - 信息源（2e-2）：8 个演示信息源；网址用 URL 统一格式后判重（409）；必须 general 或至少一个标签、标签只能是
+ *   启用领域（422）；传了 domainIds 就整体替换；按名称排序；归档领域会解除信息源上的该标签；删除不存在 → 404。
+ *   Sources mirror the backend: normalized-URL duplicates (409), tagging rules (422), full tag replacement,
+ *   name order, archive drops tags, 404 when deleting a missing source.
  */
 
 import { pickHeadlines } from '../lib/headlines'
 import { isWithin24h } from '../lib/freshness'
 import { normalizeDomainDraft, validateDomainDraft } from '../lib/manageForms'
+import { normalizeSourceDraft, validateSourceDraft } from '../lib/sourceForms'
 import type { SigApi } from './api'
 import { ApiError, NotFoundError } from './errors'
-import { MOCK_DOMAINS, buildDemoAnalysis, buildMockArticles, buildRefreshBatch } from './mockData'
+import { MOCK_DOMAINS, buildDemoAnalysis, buildMockArticles, buildMockSources, buildRefreshBatch } from './mockData'
 import type {
   Article,
   ChatReply,
@@ -38,6 +44,10 @@ import type {
   Feed,
   RefreshRun,
   RefreshTrigger,
+  SourceChanges,
+  SourceDomainTag,
+  SourceDraft,
+  SourceInfo,
 } from './types'
 
 const MILLISECONDS_PER_HOUR = 3_600_000
@@ -49,6 +59,8 @@ export const MOCK_SYSTEM_COLLECTION_ID = 'mock-collection-reading-list'
 const SORT_ORDER_STEP = 10
 const DUPLICATE_DOMAIN_NAME_MESSAGE = '已有同名的启用领域'
 const NON_SLUG_CHARACTERS = /[^a-z0-9]+/g
+const DUPLICATE_SOURCE_URL_MESSAGE = '已有使用该 url 的信息源'
+const UNTAGGED_SOURCE_MESSAGE = '信息源需要标为 general，或至少带一个领域标签'
 
 interface StoredItem {
   collectionId: string
@@ -104,6 +116,8 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
 
   const articles: Article[] = buildMockArticles(now())
   const domains: DomainInfo[] = copy(MOCK_DOMAINS)
+  const sources: SourceInfo[] = buildMockSources(now().toISOString())
+  let sourceCounter = sources.length
   const collections: Omit<Collection, 'itemCount'>[] = [
     { id: MOCK_SYSTEM_COLLECTION_ID, name: '稍后阅读', description: '', isSystem: true, sortOrder: 0 },
   ]
@@ -191,11 +205,55 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
     if (Object.keys(validateDomainDraft(draft)).length > 0) throw validationError('请求参数不合法')
   }
 
-  /** 改名 / 改符号后同步文章里的领域引用（后端是查询时关联）/ Keep article refs in sync after edits. */
-  function syncArticleDomainRefs(domain: DomainInfo): void {
+  /** 改名 / 改符号后同步文章与信息源标签里的领域信息（后端是查询时关联）/ Keep refs in sync after edits. */
+  function syncDomainRefs(domain: DomainInfo): void {
     for (const article of articles) {
       if (article.domain.slug === domain.slug) article.domain = { slug: domain.slug, name: domain.name, mark: domain.mark }
     }
+    for (const source of sources) {
+      source.domains = source.domains.map((tag) => (tag.id === domain.id ? { ...tag, name: domain.name } : tag))
+    }
+  }
+
+  /** 按名称排序的信息源（与后端 ORDER BY name, url 一致）/ Sources ordered by name, then URL. */
+  function sortedSources(): SourceInfo[] {
+    return [...sources].sort((a, b) => a.name.localeCompare(b.name, 'en') || a.url.localeCompare(b.url, 'en'))
+  }
+
+  /** 按 ID 查信息源，找不到抛 NotFoundError。/ Find a source or throw NotFoundError. */
+  function findSource(sourceId: string): SourceInfo {
+    const source = sources.find((item) => item.id === sourceId)
+    if (source === undefined) throw new NotFoundError(`找不到信息源：${sourceId}`, { status: 404, code: 'not_found' })
+    return source
+  }
+
+  /** 统一网址格式（与后端 HttpUrl 一致：主机小写、裸域名补 /）/ Normalize like the backend's HttpUrl. */
+  function normalizeUrl(url: string): string {
+    return new URL(url).href
+  }
+
+  /**
+   * 解析领域标签 / Resolve domain tags.
+   * 输出 / Output: 去重后的标签（保持顺序）；有不存在或已归档的领域 → 422。/ 422 for missing or archived.
+   */
+  function resolveDomainTags(domainIds: string[]): SourceDomainTag[] {
+    const uniqueIds = [...new Set(domainIds)]
+    const missing = uniqueIds.filter((id) => !domains.some((domain) => domain.id === id))
+    if (missing.length > 0) throw validationError(`领域不存在：${missing.join(', ')}`)
+    const resolved = uniqueIds.map((id) => findDomain(id))
+    const archived = resolved.filter((domain) => domain.archivedAt !== null).map((domain) => domain.name)
+    if (archived.length > 0) throw validationError(`不能使用已归档的领域：${archived.join(', ')}`)
+    return resolved.map((domain) => ({ id: domain.id, slug: domain.slug, name: domain.name }))
+  }
+
+  /**
+   * 校验信息源 / Validate a source draft.
+   * 步骤 / Steps: 1. 名称、网址、备注不合法 → 422（后端由 pydantic 校验）。2. 标签规则不满足 → 422（后端 service 的说明）。
+   */
+  function assertValidSource(draft: SourceDraft): void {
+    const errors = validateSourceDraft(draft)
+    if (errors.name || errors.url || errors.notes) throw validationError('请求参数不合法') // 步骤 1 / Step 1
+    if (errors.tags) throw validationError(UNTAGGED_SOURCE_MESSAGE) // 步骤 2 / Step 2
   }
 
   /** 存储记录 → 接口对象（附文章）/ Stored item → API item with its article. */
@@ -291,16 +349,18 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
         throw conflictError(DUPLICATE_DOMAIN_NAME_MESSAGE) // 步骤 3 / Step 3
       }
       Object.assign(domain, merged) // 步骤 4 / Step 4
-      syncArticleDomainRefs(domain)
+      syncDomainRefs(domain)
       return copy(domain)
     },
 
-    /** 归档领域（幂等）/ Archive a domain (idempotent). */
+    /** 归档领域（幂等）：并解除所有信息源上的该标签。/ Archive (idempotent) and drop its source tags. */
     async archiveDomain(domainId: string) {
       await simulateLatency()
       failIfRequested('archiveDomain')
       const domain = findDomain(domainId)
-      if (domain.archivedAt === null) domain.archivedAt = now().toISOString()
+      if (domain.archivedAt !== null) return
+      domain.archivedAt = now().toISOString()
+      for (const source of sources) source.domains = source.domains.filter((tag) => tag.id !== domain.id)
     },
 
     /** 恢复领域；名称已被其他启用领域使用 → 409。/ Restore; 409 when the name is now taken. */
@@ -342,6 +402,87 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
      * 1. Drop archived domains; keep news/people inside 24h, all long reads. 2. Newest first.
      * 3. Headlines in active-domain order.
      */
+    async listSources() {
+      await simulateLatency()
+      failIfRequested('listSources')
+      return copy(sortedSources())
+    },
+
+    /**
+     * 新建信息源 / Create a source.
+     * 步骤 / Steps: 1. 整理并校验（422）。2. 统一网址后判重（409）。3. 解析标签（422）。4. 写入。
+     */
+    async createSource(draft: SourceDraft) {
+      await simulateLatency()
+      failIfRequested('createSource')
+      const normalized = normalizeSourceDraft(draft) // 步骤 1 / Step 1
+      assertValidSource(normalized)
+      const url = normalizeUrl(normalized.url) // 步骤 2 / Step 2
+      if (sources.some((source) => source.url === url)) throw conflictError(DUPLICATE_SOURCE_URL_MESSAGE)
+      const tags = resolveDomainTags(normalized.domainIds) // 步骤 3 / Step 3
+      sourceCounter += 1 // 步骤 4 / Step 4
+      const source: SourceInfo = {
+        id: `mock-source-${sourceCounter}`,
+        name: normalized.name,
+        url,
+        kind: normalized.kind,
+        enabled: normalized.enabled,
+        isGeneral: normalized.isGeneral,
+        notes: normalized.notes,
+        domains: tags,
+        lastFetchedAt: null,
+        lastFetchStatus: null,
+        lastFetchError: null,
+        createdAt: now().toISOString(),
+      }
+      sources.push(source)
+      return copy(source)
+    },
+
+    /**
+     * 修改信息源 / Update a source.
+     * 步骤 / Steps: 1. 找到信息源。2. 合并改动后校验（422）。3. 改了网址且被占用 → 409。
+     * 4. 传了 domainIds 就整体替换标签，否则沿用；检查标签规则。5. 写回。
+     */
+    async updateSource(sourceId: string, changes: SourceChanges) {
+      await simulateLatency()
+      failIfRequested('updateSource')
+      const source = findSource(sourceId) // 步骤 1 / Step 1
+      const merged = normalizeSourceDraft({
+        name: source.name,
+        url: source.url,
+        kind: source.kind,
+        isGeneral: source.isGeneral,
+        domainIds: source.domains.map((tag) => tag.id),
+        enabled: source.enabled,
+        notes: source.notes,
+        ...changes,
+      })
+      assertValidSource(merged) // 步骤 2 / Step 2
+      const url = normalizeUrl(merged.url) // 步骤 3 / Step 3
+      if (sources.some((item) => item.url === url && item.id !== source.id)) {
+        throw conflictError(DUPLICATE_SOURCE_URL_MESSAGE)
+      }
+      const tags = changes.domainIds === undefined ? source.domains : resolveDomainTags(merged.domainIds) // 步骤 4
+      Object.assign(source, {
+        name: merged.name,
+        url,
+        kind: merged.kind,
+        isGeneral: merged.isGeneral,
+        enabled: merged.enabled,
+        notes: merged.notes,
+        domains: tags,
+      }) // 步骤 5 / Step 5
+      return copy(source)
+    },
+
+    /** 删除信息源；不存在 → 404。/ Delete a source; 404 when missing. */
+    async deleteSource(sourceId: string) {
+      await simulateLatency()
+      failIfRequested('deleteSource')
+      sources.splice(sources.indexOf(findSource(sourceId)), 1)
+    },
+
     async getFeed(): Promise<Feed> {
       await simulateLatency()
       failIfRequested('getFeed')

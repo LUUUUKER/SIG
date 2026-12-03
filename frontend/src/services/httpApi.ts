@@ -11,6 +11,7 @@
  * - createHttpApi(options)：返回 SigApi。/ returns a SigApi.
  *   2e-1 新增领域管理：GET /api/domains?includeArchived=true、POST /api/domains、PATCH / DELETE /api/domains/:id、
  *   POST /api/domains/:id/restore、PUT /api/domains/order {ids}。
+ *   2e-2 新增信息源：GET / POST /api/sources、PATCH / DELETE /api/sources/:id。
  * - 内部 / Internal
  *   - segment(id)：路径片段编码。/ encode a path segment.
  *   - toApiError(response)：失败响应 → NotFoundError / ApiError。/ failed response → error.
@@ -28,6 +29,7 @@ import type {
   EventSearchResult,
   Feed,
   RefreshRun,
+  SourceInfo,
 } from './types'
 
 export const DEFAULT_TIMEOUT_MS = 20_000
@@ -133,6 +135,10 @@ export function createHttpApi(options: HttpApiOptions = {}): SigApi {
     archiveDomain: (domainId) => request<void>('DELETE', `/api/domains/${segment(domainId)}`),
     restoreDomain: (domainId) => request<DomainInfo>('POST', `/api/domains/${segment(domainId)}/restore`),
     reorderDomains: (orderedIds) => request<DomainInfo[]>('PUT', '/api/domains/order', { ids: orderedIds }),
+    listSources: () => request<SourceInfo[]>('GET', '/api/sources'),
+    createSource: (draft) => request<SourceInfo>('POST', '/api/sources', draft),
+    updateSource: (sourceId, changes) => request<SourceInfo>('PATCH', `/api/sources/${segment(sourceId)}`, changes),
+    deleteSource: (sourceId) => request<void>('DELETE', `/api/sources/${segment(sourceId)}`),
     getFeed: () => request<Feed>('GET', '/api/feed'),
     getArticle: (articleId) => request<Article>('GET', `/api/articles/${segment(articleId)}`),
     getArticleAnalysis: (articleId) =>

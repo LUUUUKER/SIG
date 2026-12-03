@@ -19,17 +19,29 @@
  *   不做乐观更新：管理操作以服务器结果为准；提示条由界面层负责。
  *   Management reads (including archived) and domain mutations. On success they refresh everything a domain
  *   change can affect. No optimistic updates; toasts live in the feature layer.
- * - 内部 / Internal: invalidateDomainData(queryClient)。
+ * - useSources()、useSourceMutations()（2e-2）：信息源列表与新建 / 修改 / 删除；成功后刷新信息源列表。
+ *   Source list and create / update / delete; refresh the list on success.
+ * - 内部 / Internal: invalidateDomainData(queryClient)（2e-2 起也刷新信息源：归档会解除标签）。
  */
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { useApi } from './apiContext'
-import type { Article, CollectionItem, DomainChanges, DomainDraft, EventQuery, RefreshTrigger } from './types'
+import type {
+  Article,
+  CollectionItem,
+  DomainChanges,
+  DomainDraft,
+  EventQuery,
+  RefreshTrigger,
+  SourceChanges,
+  SourceDraft,
+} from './types'
 
 export const REFRESH_POLL_MS = 1_000
 
 export const queryKeys = {
   domains: ['domains'] as const,
   domainsAll: ['domainsAll'] as const,
+  sources: ['sources'] as const,
   feed: ['feed'] as const,
   article: (articleId: string) => ['article', articleId] as const,
   analysis: (articleId: string) => ['analysis', articleId] as const,
@@ -56,7 +68,14 @@ export function useAllDomains() {
  * 不等待完成，避免推迟调用方的提示条。/ Not awaited, so callers' toasts are not delayed.
  */
 function invalidateDomainData(queryClient: QueryClient): void {
-  const affectedKeys = [queryKeys.domains, queryKeys.domainsAll, queryKeys.feed, ['article'], ['collectionItems']]
+  const affectedKeys = [
+    queryKeys.domains,
+    queryKeys.domainsAll,
+    queryKeys.sources,
+    queryKeys.feed,
+    ['article'],
+    ['collectionItems'],
+  ]
   for (const queryKey of affectedKeys) void queryClient.invalidateQueries({ queryKey })
 }
 
@@ -183,6 +202,37 @@ export function useToggleCollectionItem() {
       void queryClient.invalidateQueries({ queryKey: queryKeys.collections })
     },
   })
+}
+
+/** 全部信息源 / All sources. */
+export function useSources() {
+  const api = useApi()
+  return useQuery({ queryKey: queryKeys.sources, queryFn: () => api.listSources() })
+}
+
+interface UpdateSourceVariables {
+  sourceId: string
+  changes: SourceChanges
+}
+
+/**
+ * 信息源管理操作 / Source mutations.
+ * 输出 / Output: { create, update, remove }，均为 useMutation；成功后（不等待）刷新信息源列表。
+ * 调用 / Usage: create.mutateAsync(draft)、update.mutateAsync / mutate({ sourceId, changes })、remove.mutate(id)。
+ */
+export function useSourceMutations() {
+  const api = useApi()
+  const queryClient = useQueryClient()
+  const onSuccess = () => void queryClient.invalidateQueries({ queryKey: queryKeys.sources })
+
+  return {
+    create: useMutation({ mutationFn: (draft: SourceDraft) => api.createSource(draft), onSuccess }),
+    update: useMutation({
+      mutationFn: ({ sourceId, changes }: UpdateSourceVariables) => api.updateSource(sourceId, changes),
+      onSuccess,
+    }),
+    remove: useMutation({ mutationFn: (sourceId: string) => api.deleteSource(sourceId), onSuccess }),
+  }
 }
 
 /** 发起后台更新 / Start a background refresh. */

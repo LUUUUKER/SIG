@@ -7,7 +7,7 @@
  *
  * 包含 / Contents
  * - jsonResponse(body, status)、fakeFetch(respond)：构造响应与假 fetch。/ build responses and a fake fetch.
- * - HA1：全部 18 个方法（含 2e-1 领域管理 6 个）的请求方法、网址、请求体（含 id 编码）。/ all 18 methods.
+ * - HA1：全部 22 个方法（含 2e-1 领域管理 6 个、2e-2 信息源 4 个）的请求方法、网址、请求体（含 id 编码）。
  * - HA2：成功响应——JSON 原样返回、204 → undefined、202 与 200 都算成功。/ success handling.
  * - HA3：失败响应——404 / 409 / 500 / 非 JSON / 网络失败 / 超时 / 无法解析的成功响应。/ failure handling.
  */
@@ -20,7 +20,7 @@ import {
   NETWORK_ERROR_MESSAGE,
   TIMEOUT_ERROR_MESSAGE,
 } from './httpApi'
-import type { ChatRequest, EventQuery } from './types'
+import type { ChatRequest, EventQuery, SourceDraft } from './types'
 
 /** JSON 响应 / A JSON response. */
 function jsonResponse(body: unknown, status = 200): Response {
@@ -40,6 +40,15 @@ const EVENT_QUERY: EventQuery = {
   startDate: '2026-12-02',
   endDate: '2027-01-02',
   maxBudgetPerPerson: null,
+}
+const SOURCE_DRAFT: SourceDraft = {
+  name: 'Example',
+  url: 'https://example.com/feed.xml',
+  kind: 'rss',
+  isGeneral: true,
+  domainIds: [],
+  enabled: true,
+  notes: '',
 }
 const CHAT_REQUEST: ChatRequest = { text: '背景是什么？', contextRef: { kind: 'feed', id: null, label: '为你精选 · 新闻' } }
 
@@ -95,6 +104,22 @@ const REQUEST_CASES: RequestCase[] = [
     method: 'GET',
     path: `/api/articles/${ENCODED_ID}/analysis`,
   },
+  { name: 'listSources', call: (api) => api.listSources(), method: 'GET', path: '/api/sources' },
+  {
+    name: 'createSource',
+    call: (api) => api.createSource(SOURCE_DRAFT),
+    method: 'POST',
+    path: '/api/sources',
+    body: SOURCE_DRAFT,
+  },
+  {
+    name: 'updateSource',
+    call: (api) => api.updateSource(SPECIAL_ID, { enabled: false }),
+    method: 'PATCH',
+    path: `/api/sources/${ENCODED_ID}`,
+    body: { enabled: false },
+  },
+  { name: 'deleteSource', call: (api) => api.deleteSource(SPECIAL_ID), method: 'DELETE', path: `/api/sources/${ENCODED_ID}` },
   { name: 'listCollections', call: (api) => api.listCollections(), method: 'GET', path: '/api/collections' },
   {
     name: 'listCollectionItems',

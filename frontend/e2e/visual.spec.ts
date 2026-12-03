@@ -11,7 +11,7 @@ import { boxOf, chatToggle, ensureChatOpen, isDesktop, openApp } from './helpers
 
 const PROTOTYPE_URL = new URL('../../sig-handoff/prototype/index.html', import.meta.url).href
 const SCREENSHOT_DIR = new URL('./screenshots/', import.meta.url).pathname
-const ROUTES = ['/', '/domain/ai', '/article/news-ai-agents', '/saved', '/events', '/manage/domains', '/nope']
+const ROUTES = ['/', '/domain/ai', '/article/news-ai-agents', '/saved', '/events', '/manage/domains', '/manage/sources', '/nope']
 
 /** 页面是否有横向溢出 / Whether the page overflows horizontally. */
 async function hasHorizontalOverflow(page: Page): Promise<boolean> {

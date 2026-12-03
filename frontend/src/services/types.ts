@@ -12,14 +12,18 @@
  * - RefreshRun：一次后台更新的状态。/ one background refresh.
  * - EventSearchResult：活动搜索结果（阶段 1 恒为"尚未接入"）。/ event search result.
  * - ContextRef、ChatMessage、ChatRequest、ChatReply：对话相关。/ chat objects.
- * - 重新导出 ContentTypeCode、EventQuery、DomainDraft、DomainChanges（2e-1）。/ re-exports.
+ * - SourceInfo、SourceDomainTag（2e-2）：信息源总表的一行及其领域标签（Source 已用于文章的原文链接）。
+ *   A row of the source registry and its domain tags (`Source` already names an article's link).
+ * - 重新导出 ContentTypeCode、EventQuery、DomainDraft、DomainChanges（2e-1）、SourceKind、SourceDraft、
+ *   SourceChanges（2e-2）。/ re-exports.
  */
 
 import type { ContentTypeCode } from '../lib/contentTypes'
 import type { EventQuery } from '../lib/eventFilters'
 import type { DomainChanges, DomainDraft } from '../lib/manageForms'
+import type { SourceChanges, SourceDraft, SourceKind } from '../lib/sourceForms'
 
-export type { ContentTypeCode, DomainChanges, DomainDraft, EventQuery }
+export type { ContentTypeCode, DomainChanges, DomainDraft, EventQuery, SourceChanges, SourceDraft, SourceKind }
 
 export interface DomainInfo {
   id: string
@@ -36,6 +40,30 @@ export interface DomainRef {
   slug: string
   name: string
   mark: string
+}
+
+/** 信息源上的领域标签 / A domain tag on a source. */
+export interface SourceDomainTag {
+  id: string
+  slug: string
+  name: string
+}
+
+/** 信息源总表的一行（与后端 SourceOut 一致）/ A registry source, matching the backend SourceOut. */
+export interface SourceInfo {
+  id: string
+  name: string
+  /** 后端统一过格式的网址，例如 https://example.com/。/ normalized by the backend. */
+  url: string
+  kind: SourceKind
+  enabled: boolean
+  isGeneral: boolean
+  notes: string
+  domains: SourceDomainTag[]
+  lastFetchedAt: string | null
+  lastFetchStatus: 'ok' | 'failed' | null
+  lastFetchError: string | null
+  createdAt: string
 }
 
 export interface Source {

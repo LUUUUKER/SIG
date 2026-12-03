@@ -2,7 +2,7 @@
 
 > 维护规则：前端任何文件的新增、删除、改名，以及调用链、状态、已定规则的变化，都要**在同一次改动里**更新本文件。状态列必须如实标注：✅ 已实现 ／ 📝 计划中。
 >
-> 最近更新：2026-09-29 · 阶段 0 完成（F1、F2 通过）；阶段 1a 完成（L1–L23、S1–S19 通过）；阶段 1b 完成（样式、外壳、页眉、左栏、助手面板；H5、H7、C1–C9、C15、C16、F1、F2 通过），并修复首屏主题闪烁（L24、V13 通过）；阶段 1c 完成（完整页面与数据接入；H1–H4、H6、H8、H9、C10–C14、P1–P8 通过，共 87 个单元测试 + F2、V13）；阶段 1d 完成（V1–V12 在 5 种尺寸下通过：45 通过、17 按尺寸跳过；修复轮播程序滚动被中途同步打断、活动表单 751–950px 横向溢出）。**阶段 1 全部完成。** 2026-12-02 · 阶段 2d-1 代码完成（类型对齐后端、领域改由 API 提供、网址用 slug 与类型代码、收藏改走系统文件夹"稍后阅读"；仍只用演示数据），受影响测试按新约定修改并全部通过（89 个单元测试；e2e 45 通过、17 按尺寸跳过）。2026-12-03 · 阶段 2d-2 代码完成：`httpApi` 接入真实后端，`VITE_SIG_API` 切换（`pnpm dev` 默认 http，测试默认 mock）；演示数据 e2e 改到 5175；新增集成 e2e（5174 + 后端 8002 + 库 `sig_e2e`）；全部通过：单元 114（新增 HA 25 个）、演示数据 e2e 45 通过 / 17 跳过、集成 IN1–IN7 7/7。2026-12-03 · 阶段 2e-1 代码完成：管理页 `/manage`（领域管理：表格、↑↓ 排序、新建 / 行下编辑、归档可撤销、已归档可恢复；信息源子页为 2e-2 占位）；全部通过：单元 130（新增 16）、演示数据 e2e 45 通过 / 17 跳过（含 /manage/domains）、集成 IN1–IN8 8/8。
+> 最近更新：2026-09-29 · 阶段 0 完成（F1、F2 通过）；阶段 1a 完成（L1–L23、S1–S19 通过）；阶段 1b 完成（样式、外壳、页眉、左栏、助手面板；H5、H7、C1–C9、C15、C16、F1、F2 通过），并修复首屏主题闪烁（L24、V13 通过）；阶段 1c 完成（完整页面与数据接入；H1–H4、H6、H8、H9、C10–C14、P1–P8 通过，共 87 个单元测试 + F2、V13）；阶段 1d 完成（V1–V12 在 5 种尺寸下通过：45 通过、17 按尺寸跳过；修复轮播程序滚动被中途同步打断、活动表单 751–950px 横向溢出）。**阶段 1 全部完成。** 2026-12-02 · 阶段 2d-1 代码完成（类型对齐后端、领域改由 API 提供、网址用 slug 与类型代码、收藏改走系统文件夹"稍后阅读"；仍只用演示数据），受影响测试按新约定修改并全部通过（89 个单元测试；e2e 45 通过、17 按尺寸跳过）。2026-12-03 · 阶段 2d-2 代码完成：`httpApi` 接入真实后端，`VITE_SIG_API` 切换（`pnpm dev` 默认 http，测试默认 mock）；演示数据 e2e 改到 5175；新增集成 e2e（5174 + 后端 8002 + 库 `sig_e2e`）；全部通过：单元 114（新增 HA 25 个）、演示数据 e2e 45 通过 / 17 跳过、集成 IN1–IN7 7/7。2026-12-03 · 阶段 2e-1 代码完成：管理页 `/manage`（领域管理：表格、↑↓ 排序、新建 / 行下编辑、归档可撤销、已归档可恢复；信息源子页为 2e-2 占位）；全部通过：单元 130（新增 16）、演示数据 e2e 45 通过 / 17 跳过（含 /manage/domains）、集成 IN1–IN8 8/8。2026-12-03 · 阶段 2e-2 代码完成：信息源管理 `/manage/sources`（表格、新建 / 行下编辑、标签勾选、启用开关即时保存、两步删除、无标签提示）；新增测试 L27–L29、S22–S23、HA1 +4、M5–M8、IN9，P9 与视觉路由同步修改；全部通过：单元 143（新增 13）、演示数据 e2e 45 通过 / 17 跳过（含 /manage/sources）、集成 IN1–IN9 9/9。
 
 ## 1. 概览
 
@@ -34,7 +34,7 @@ SIG 是个人使用的 AI 新闻与活动阅读空间。前端负责展示与交
 - **其他默认值**：首次访问不标「新」；24h 边界含等于 24h、容忍未来 5 分钟；`needsRefresh` 遇未来时间返回 false；活动范围为 1–500 的整数 miles；模拟更新约 2 秒并新增几条演示内容；快捷问题只作为消息发送，不跳转页面。
 - **发送按钮**：输入为空或回复中时保持禁用样式（半透明），与原型"始终实心"不同，由用户于 2026-09-30 确认保留。
 - **窄屏导航**：横排导航最前面放"为你精选 / 稍后阅读 / 近期活动 / 信息源与领域"，竖线后接启用中的领域。
-- **信息源与领域管理页（2e-1）**：左栏 MY EDITION 入口"信息源与领域"（▦）→ `/manage`（默认 `/manage/domains`，另有 `/manage/sources`）。领域：表格 + ↑↓ 排序 + 行下展开表单；归档立即执行并提示"已归档「X」· 撤销"，已归档的放在底部折叠区可恢复；不做乐观更新，以服务器结果为准。信息源表格在 2e-2。
+- **信息源与领域管理页（2e-1）**：左栏 MY EDITION 入口"信息源与领域"（▦）→ `/manage`（默认 `/manage/domains`，另有 `/manage/sources`）。领域：表格 + ↑↓ 排序 + 行下展开表单；归档立即执行并提示"已归档「X」· 撤销"，已归档的放在底部折叠区可恢复；不做乐观更新，以服务器结果为准。信息源（2e-2）：表格（名称与网址、类型、标签、启用、上次抓取、编辑 / 删除）；标签用勾选框（general + 启用领域），至少选一个；启用开关点一下即保存；删除需再点一次确认；既不 general 也没有领域标签的信息源（通常因领域被归档）在标签列标出"无标签：不会进入任何领域"，表格上方提示数量；不做搜索 / 筛选。
 - **欢迎语**与时间段无关（不再提"晨间/晚间精选"）。
 - 必须保留的外观：克制科技风、浮雕卡片、内凹输入；页眉为 SIG｜每日鼓励句 … 控件；无顶部方案栏、无「你的关注」、无「每日一句」标签；左栏 MY EDITION / DOMAINS，DOMAINS 上方细分割线；聊天标题栏底线与页眉底线对齐；输入框 26px 起、144px 封顶后内部滚动；活动为紧凑表单 + 放大镜按钮。
 
@@ -65,7 +65,7 @@ frontend/
 │  ├─ themeBoot.spec.ts      V13
 │  ├─ visual.spec.ts         V1–V12（视觉与布局验收，按宽度跳过不适用的用例）
 │  ├─ helpers.ts             openApp、isDesktop、ensureChatOpen、chatToggle、boxOf
-│  ├─ integration/app.spec.ts  IN1–IN7（真实后端，pnpm test:integration）
+│  ├─ integration/app.spec.ts  IN1–IN9（真实后端，pnpm test:integration）
 │  └─ screenshots/           V10 生成的新版 / 原型对比截图（不进 git）
 ├─ public/favicon.svg        SIG 图标
 └─ src/
@@ -108,6 +108,7 @@ frontend/
 | 文件 | 函数 | 状态 | 作用 |
 |---|---|---|---|
 | `manageForms.ts` | `DomainDraft`、`DomainChanges`、`DomainFieldErrors`、`DOMAIN_LIMITS`、`DEFAULT_DOMAIN_MARK`、`emptyDomainDraft()`、`normalizeDomainDraft(draft)`、`validateDomainDraft(draft)`、`toDomainChanges(original, draft)` | ✅ | 2e-1 新增：领域表单规则。长度与后端一致（名称 1–64、符号 1–8、说明 ≤500），按字符（码点）计、先去首尾空白；`toDomainChanges` 只返回改过的字段，没改返回 `{}` |
+| `sourceForms.ts` | `SOURCE_KINDS`、`SourceKind`、`SOURCE_KIND_LABELS`、`SourceDraft`、`SourceChanges`、`SourceFieldErrors`、`SOURCE_LIMITS`、`emptySourceDraft()`、`normalizeSourceDraft(draft)`、`isHttpUrl(value)`、`validateSourceDraft(draft)`、`toSourceChanges(original, draft)`、`describeFetchStatus(fields, now)` | ✅ | 2e-2 新增：信息源表单规则。名称 1–64、备注 ≤2000（按码点）；网址必须是完整的 http(s) 地址；必须勾选 general 或至少一个领域；`normalizeSourceDraft` 去首尾空白、领域 id 去重；`toSourceChanges` 只返回改过的字段，标签按集合比较（只换顺序不算改），变了就给完整 `domainIds`；`describeFetchStatus` → "尚未抓取" / "3 小时前 · 成功" / "… · 失败：原因" |
 | `contentTypes.ts` | `CONTENT_TYPE_CODES`、`ContentTypeCode`、`CONTENT_TYPE_LABELS`、`DEFAULT_CONTENT_TYPE`、`parseContentType(value)` | ✅ | 2d-1 新增，取代 `domains.ts`（已删除；领域改由 API 提供）：三种内容类型代码（与后端一致）及中文名；`parseContentType` 把 `?type=` 转成合法代码，非法值回到 `news` |
 | `layoutIds.ts` | `MAIN_CONTENT_ID` | ✅ | 布局元素 ID（1c 新增）。放在 lib 而不是 app，是为了让 features 引用时不违反分层 |
 | `laTime.ts` | `losAngelesParts(now)` | ✅ | 当前时刻换算为洛杉矶的年月日时分（Intl 时区，自动处理夏令时） |
@@ -126,15 +127,15 @@ frontend/
 
 | 文件 | 状态 | 职责 |
 |---|---|---|
-| `types.ts` | ✅ | 2d-1 起与后端返回结构一一对应：`DomainInfo`（id、slug、name、mark、description、sortOrder、archivedAt）、`DomainRef`（slug、name、mark）、`Article`（`domain: DomainRef`、`contentType: ContentTypeCode`、标题、摘要、重点、发布时间、首次收录时间、事件 ID、最新进展时间、重要度、阅读时长、来源、是否演示）、`Source`（`publishedAt` 可为 null）、`ArticleAnalysis`（含 `generator`）、`Feed`、`Collection`（id、name、description、isSystem、sortOrder、itemCount）、`CollectionItem`（article、addedAt、note）、`RefreshTrigger`、`RefreshRun`（含 `triggeredBy`）、`EventSearchResult`、`ContextRef`、`ChatMessage`、`ChatRequest`、`ChatReply`；重新导出 `DomainDraft`、`DomainChanges`（2e-1）；时间一律 ISO 字符串 |
+| `types.ts` | ✅ | 2d-1 起与后端返回结构一一对应：`DomainInfo`（id、slug、name、mark、description、sortOrder、archivedAt）、`DomainRef`（slug、name、mark）、`Article`（`domain: DomainRef`、`contentType: ContentTypeCode`、标题、摘要、重点、发布时间、首次收录时间、事件 ID、最新进展时间、重要度、阅读时长、来源、是否演示）、`Source`（`publishedAt` 可为 null）、`ArticleAnalysis`（含 `generator`）、`Feed`、`Collection`（id、name、description、isSystem、sortOrder、itemCount）、`CollectionItem`（article、addedAt、note）、`RefreshTrigger`、`RefreshRun`（含 `triggeredBy`）、`EventSearchResult`、`ContextRef`、`ChatMessage`、`ChatRequest`、`ChatReply`；重新导出 `DomainDraft`、`DomainChanges`（2e-1）；2e-2：`SourceDomainTag`（id、slug、name）、`SourceInfo`（id、name、url、kind、enabled、isGeneral、notes、domains、lastFetchedAt、lastFetchStatus、lastFetchError、createdAt），重新导出 `SourceKind`、`SourceDraft`、`SourceChanges`；时间一律 ISO 字符串 |
 | `errors.ts` | ✅ | `ApiError`（请求失败；2d-2 起可带 HTTP 状态码 `status` 与后端错误代码 `code`）、`NotFoundError`（对象不存在） |
-| `api.ts` | ✅ | `SigApi` 接口（2d-1 对齐后端）：`getDomains`、2e-1 领域管理 `listAllDomains`、`createDomain(draft)`、`updateDomain(id, changes)`、`archiveDomain(id)`、`restoreDomain(id)`、`reorderDomains(orderedIds)`、`getFeed`、`getArticle`、`getArticleAnalysis`（打开详情才生成）、`listCollections`、`listCollectionItems(collectionId)`、`saveToCollection(collectionId, articleId)`、`removeFromCollection(collectionId, articleId)`、`startRefresh(trigger)`、`getRefreshStatus`、`searchEvents`、`sendChat`；`selectApi(mode)`：`'http'` → `createHttpApi()`，其他或未设置 → `createMockApi()`；`api = selectApi(import.meta.env.VITE_SIG_API)`（`pnpm dev` 由 `.env.development` 设为 http；Vitest 不读该文件，默认 mock） |
-| `httpApi.ts` | ✅ | 2d-2 新增。`createHttpApi({ baseUrl = '', fetchImpl = fetch, timeoutMs = 20000 })`：18 个方法各对应一个后端接口（`GET /api/domains`、2e-1：`GET /api/domains?includeArchived=true`、`POST /api/domains`、`PATCH` / `DELETE /api/domains/:id`、`POST /api/domains/:id/restore`、`PUT /api/domains/order {ids}`；`GET /api/feed`、`GET /api/articles/:id`、`GET /api/articles/:id/analysis`、`GET /api/collections`、`GET /api/collections/:id/items`、`PUT` / `DELETE /api/collections/:id/items/:articleId`、`POST /api/refresh-runs {trigger}`、`GET /api/refresh-runs/:id`、`POST /api/events/search`、`POST /api/chat`）；路径中的 id 用 `encodeURIComponent`。内部 `request`：超时中止 → "请求超时，请重试"；网络失败 → "无法连接服务器，请确认后端已启动"；非 2xx → `toApiError`（读统一错误体 `{error:{code,message}}`，404 → `NotFoundError`，其余 → `ApiError`，非 JSON 用"请求失败（状态码）"）；204 → undefined；成功但不是 JSON → "服务器返回了无法识别的数据" |
-| `mockData.ts` | ✅ | `MOCK_DOMAINS`（与后端默认七领域一致：slug、名称、符号、顺序）、`domainRef(slug)`；`buildMockArticles(now)`（七领域新闻 + 1 条超 24h 的过期新闻 + 名人动态 + 7 篇精选）、`buildRefreshBatch(completedAt)`（模拟更新新增 3 条）、`buildDemoAnalysis(article)`（`generator: 'demo'`）；全部 `isDemo: true` |
-| `mockApi.ts` | ✅ | `createMockApi({ now, latencyMs, refreshDurationMs, initialLastRunAt })`：内存状态、模拟延迟（默认 250ms）、`configureMock({ failNext })` 模拟一次失败；默认上次更新为 9 小时前，使首次打开触发模拟更新（约 2 秒）；进行中不重复发起；重复更新不重复加入内容。2d-1：内存收藏夹只有系统文件夹（`MOCK_SYSTEM_COLLECTION_ID`）；收藏 / 取消都幂等（重复收藏保留原 `addedAt`），文件夹不存在抛 `NotFoundError`；`startRefresh(trigger)` 记录 `triggeredBy`。2e-1：领域改为内存中可修改，模拟后端规则（启用领域重名 409、slug 由名称生成且不变、新建排最后、归档后从 `getDomains` 与信息流 / 头版中消失、恢复时重名 409、重排必须恰好是全部启用领域否则 422、改名同步文章里的领域名）；错误带 `status` 与 `code` |
+| `api.ts` | ✅ | `SigApi` 接口（2d-1 对齐后端）：`getDomains`、2e-1 领域管理 `listAllDomains`、`createDomain(draft)`、`updateDomain(id, changes)`、`archiveDomain(id)`、`restoreDomain(id)`、`reorderDomains(orderedIds)`、2e-2 信息源 `listSources`、`createSource(draft)`、`updateSource(id, changes)`、`deleteSource(id)`、`getFeed`、`getArticle`、`getArticleAnalysis`（打开详情才生成）、`listCollections`、`listCollectionItems(collectionId)`、`saveToCollection(collectionId, articleId)`、`removeFromCollection(collectionId, articleId)`、`startRefresh(trigger)`、`getRefreshStatus`、`searchEvents`、`sendChat`；`selectApi(mode)`：`'http'` → `createHttpApi()`，其他或未设置 → `createMockApi()`；`api = selectApi(import.meta.env.VITE_SIG_API)`（`pnpm dev` 由 `.env.development` 设为 http；Vitest 不读该文件，默认 mock） |
+| `httpApi.ts` | ✅ | 2d-2 新增。`createHttpApi({ baseUrl = '', fetchImpl = fetch, timeoutMs = 20000 })`：22 个方法各对应一个后端接口（`GET /api/domains`、2e-1：`GET /api/domains?includeArchived=true`、`POST /api/domains`、`PATCH` / `DELETE /api/domains/:id`、`POST /api/domains/:id/restore`、`PUT /api/domains/order {ids}`；2e-2：`GET` / `POST /api/sources`、`PATCH` / `DELETE /api/sources/:id`；`GET /api/feed`、`GET /api/articles/:id`、`GET /api/articles/:id/analysis`、`GET /api/collections`、`GET /api/collections/:id/items`、`PUT` / `DELETE /api/collections/:id/items/:articleId`、`POST /api/refresh-runs {trigger}`、`GET /api/refresh-runs/:id`、`POST /api/events/search`、`POST /api/chat`）；路径中的 id 用 `encodeURIComponent`。内部 `request`：超时中止 → "请求超时，请重试"；网络失败 → "无法连接服务器，请确认后端已启动"；非 2xx → `toApiError`（读统一错误体 `{error:{code,message}}`，404 → `NotFoundError`，其余 → `ApiError`，非 JSON 用"请求失败（状态码）"）；204 → undefined；成功但不是 JSON → "服务器返回了无法识别的数据" |
+| `mockData.ts` | ✅ | `MOCK_DOMAINS`（与后端默认七领域一致：slug、名称、符号、顺序）、`domainRef(slug)`；`buildMockArticles(now)`（七领域新闻 + 1 条超 24h 的过期新闻 + 名人动态 + 7 篇精选）、`buildRefreshBatch(completedAt)`（模拟更新新增 3 条）、`buildDemoAnalysis(article)`（`generator: 'demo'`）；全部 `isDemo: true`；2e-2：`buildMockSources(createdAt)`（8 个演示信息源，与后端演示信息源一致：类型网页、各带一个领域标签、备注"演示信息源"、尚未抓取） |
+| `mockApi.ts` | ✅ | `createMockApi({ now, latencyMs, refreshDurationMs, initialLastRunAt })`：内存状态、模拟延迟（默认 250ms）、`configureMock({ failNext })` 模拟一次失败；默认上次更新为 9 小时前，使首次打开触发模拟更新（约 2 秒）；进行中不重复发起；重复更新不重复加入内容。2d-1：内存收藏夹只有系统文件夹（`MOCK_SYSTEM_COLLECTION_ID`）；收藏 / 取消都幂等（重复收藏保留原 `addedAt`），文件夹不存在抛 `NotFoundError`；`startRefresh(trigger)` 记录 `triggeredBy`。2e-1：领域改为内存中可修改，模拟后端规则（启用领域重名 409、slug 由名称生成且不变、新建排最后、归档后从 `getDomains` 与信息流 / 头版中消失、恢复时重名 409、重排必须恰好是全部启用领域否则 422、改名同步文章里的领域名）；错误带 `status` 与 `code`。2e-2：内存信息源，模拟后端规则（按名称排序；网址规范化后重复 → 409；领域不存在或已归档 → 422；没有 general 也没有标签 → 422；`updateSource` 只有给了 `domainIds` 才替换标签；删除后再删 → NotFoundError）；归档领域时从所有信息源上解除该标签，改名同步信息源标签名 |
 | `apiContext.ts` | ✅ | `ApiContext`（默认值为 `api`）与 `useApi()`：测试注入全新 mock，避免测试之间共享内存状态 |
 | `queryClient.ts` | ✅ | `createQueryClient({ retry })`：数据 1 分钟内新鲜、窗口聚焦不重新获取；失败重试 1 次但 `NotFoundError` 不重试（重试规则只在这里定义）；测试传 `retry: false` |
-| `queries.ts` | ✅ | `queryKeys`（含 `domains`、`domainsAll`、`collections`、`collectionItems(id)`）、`REFRESH_POLL_MS = 1000`；`useDomains`、`useFeed`、`useArticle`、`useArticleAnalysis`、`useCollections`、`useSystemCollection()`（返回 `{ systemCollection, query }`）、`useCollectionItems(collectionId \| null)`（null 时不请求）；`useToggleCollectionItem`（变量 `{ collectionId, article, saved }`；`onMutate` 乐观更新该文件夹的列表，`onError` 回滚，`onSettled` 重新获取该文件夹与文件夹列表但不等待，避免调用方的提示被推迟；不弹提示，数据层不依赖状态层）；`useStartRefresh`（`mutate(trigger)`）、`useRefreshRun(runId)`（running 时每秒轮询）；`useEventSearch(query)`（null 时不请求）；2e-1：`useAllDomains`、`useDomainMutations()` → `{ create, update, archive, restore, reorder }`，成功后（不等待）刷新 `domains`、`domainsAll`、`feed`、`article`、`collectionItems`，不做乐观更新。原计划的 `useRefresh` 拆成这两个钩子，由 `useAutoRefresh` 组合 |
+| `queries.ts` | ✅ | `queryKeys`（含 `domains`、`domainsAll`、`collections`、`collectionItems(id)`）、`REFRESH_POLL_MS = 1000`；`useDomains`、`useFeed`、`useArticle`、`useArticleAnalysis`、`useCollections`、`useSystemCollection()`（返回 `{ systemCollection, query }`）、`useCollectionItems(collectionId \| null)`（null 时不请求）；`useToggleCollectionItem`（变量 `{ collectionId, article, saved }`；`onMutate` 乐观更新该文件夹的列表，`onError` 回滚，`onSettled` 重新获取该文件夹与文件夹列表但不等待，避免调用方的提示被推迟；不弹提示，数据层不依赖状态层）；`useStartRefresh`（`mutate(trigger)`）、`useRefreshRun(runId)`（running 时每秒轮询）；`useEventSearch(query)`（null 时不请求）；2e-1：`useAllDomains`、`useDomainMutations()` → `{ create, update, archive, restore, reorder }`，成功后（不等待）刷新 `domains`、`domainsAll`、`feed`、`article`、`collectionItems`，不做乐观更新（2e-2 起也刷新 `sources`）；2e-2：`queryKeys.sources`、`useSources`、`useSourceMutations()` → `{ create, update, remove }`，成功后（不等待）刷新 `sources`。原计划的 `useRefresh` 拆成这两个钩子，由 `useAutoRefresh` 组合 |
 
 ### 4.5 界面状态 `state/`
 
@@ -188,8 +189,9 @@ frontend/
 | `manage/ManageLayout.tsx` | ✅ | 2e-1 新增：标题"信息源与领域"、`<nav aria-label="管理分类">` 的 领域 / 信息源 NavLink、`<Outlet>`；阅读上下文"信息源与领域" |
 | `manage/DomainsPanel.tsx` | ✅ | 2e-1 新增：`useAllDomains` 拆成启用 / 已归档；表格"启用的领域"（顺序 ↑↓（首行 ↑、末行 ↓ 禁用，进行中禁用）、符号、名称、标识 slug、说明、编辑 / 归档）；"新建领域"表单在表格上方，编辑表单在该行下方展开；编辑只提交改过的字段（没改直接收起）；归档后提示"已归档「X」"带撤销（= 恢复）；"已归档（N）"折叠列表可恢复；失败用提示条说明 |
 | `manage/DomainForm.tsx` | ✅ | 2e-1 新增：新建与编辑共用的受控表单（名称、符号、说明 + 每项说明文字）；打开时聚焦名称；`validateDomainDraft` 错误显示在字段下（`aria-invalid`、`aria-describedby`，位于 `<label>` 之外）；提交失败把后端说明放在表单顶部 `role="alert"`，表单保持打开 |
-| `manage/SourcesPanel.tsx` | ✅ | 2e-1 占位："信息源管理将在下一步（阶段 2e-2）加入。" |
-| `manage/Manage.module.css` | ✅ | 2e-1 新增：子页切换、工具栏、表格、表单、已归档折叠区；≤600px 表格每行变卡片（`data-label` 标注） |
+| `manage/SourcesPanel.tsx` | ✅ | 2e-2 取代占位：`useSources` + `useDomains`（勾选框用）；工具栏说明 + "新建信息源"；无标签数量提示（`role="status"`）；表格"信息源"（名称 + 外链网址（新标签页、`noopener noreferrer`）、类型、标签小块（general / 领域名 / "无标签：不会进入任何领域"）、启用开关（`role="switch"`，该行保存期间禁用，成功提示已启用 / 已停用）、上次抓取（`describeFetchStatus`，以打开页面的时刻为准）、编辑 / 两步删除）；编辑只提交改过的字段（没改直接收起） |
+| `manage/SourceForm.tsx` | ✅ | 2e-2 新增：新建与编辑共用的受控表单（名称、类型下拉、网址、标签勾选组（general + 启用领域）、启用、备注）；打开时聚焦名称；`validateSourceDraft` 错误显示在字段或标签组下方；提交失败（如网址重复 409）把后端说明放在表单顶部 `role="alert"`，表单保持打开、内容不丢 |
+| `manage/Manage.module.css` | ✅ | 2e-1 新增：子页切换、工具栏、表格、表单、已归档折叠区；2e-2 加信息源网址、标签小块、无标签警示、启用开关、标签勾选组、类型下拉；≤600px 表格每行变卡片（`data-label` 标注） |
 | `notFound/NotFoundPage.tsx` | ✅ | 1c 新增：404 标题、说明与"回到为你精选"链接；FeedPage 遇到不存在的领域 slug 也显示它 |
 | `chat/useOpenChat.ts` | ✅ | 1c 新增：`useOpenChat()` 返回 `openChat()`，显示助手并在下一个事件循环把焦点放进 `#chat-input` |
 | `chat/ChatPanel.tsx` | ✅ | `ChatPanel({ hidden })`：标题栏（S 标记、sig · 阅读伙伴、历史、新对话）、ContextSummary、主体三选一（历史 / 当前会话 MessageList / 欢迎页 + 3 个快捷问题）、ChatComposer、演示说明。发送时先清空草稿再以当前阅读上下文发送；回复中禁用输入。历史的"X 前"以打开历史的时刻为准 |
@@ -215,6 +217,7 @@ frontend/
 7. **助手显隐**：`ChatToggle` → `uiStore.toggleChat` → 桌面释放中栏宽度；窄屏从页眉下方覆盖 + 遮罩；关闭后焦点回到开关；草稿与消息保留。
 8. **活动**：`EventSearchForm` 编辑 → `uiStore.updateActivityDraft` → 提交 → `validateFilters`（有错误就显示并停止）→ `toQuery` → `uiStore.submitActivityQuery` → `useEventSearch` → `api.searchEvents` → `EventResults`（阶段 1 返回"尚未接入"，只显示分类示例）。
 9. **领域管理（2e-1）**：`DomainsPanel` → `useAllDomains`（`api.listAllDomains`）。新建 / 编辑：`DomainForm` 提交 → `validateDomainDraft`（不通过显示字段错误）→ `create.mutateAsync(draft)` / `toDomainChanges` → `update.mutateAsync({ domainId, changes })` → 成功收起 + 提示；409 / 422 → 表单顶部显示后端说明。排序：↑↓ → `moveIds` → `reorder.mutate(orderedIds)`。归档：`archive.mutate(id)` → 提示带撤销 → `restore.mutate(id)`。所有成功 → `invalidateDomainData` → 左栏 `useDomains`、信息流、文章与收藏重新获取。
+10. **信息源管理（2e-2）**：`SourcesPanel` → `useSources`（`api.listSources`）+ `useDomains`。新建 / 编辑：`SourceForm` 提交 → `validateSourceDraft`（不通过显示字段错误）→ `normalizeSourceDraft` → `create.mutateAsync(draft)` / `toSourceChanges` → `update.mutateAsync({ sourceId, changes })` → 成功收起 + 提示；409 / 422 → 表单顶部显示后端说明。启用开关 → `update.mutate({ sourceId, changes: { enabled } })` → 提示。删除：删除 → 确认删除 → `remove.mutate(id)` → 提示。所有成功 → 刷新 `sources`；领域归档 / 改名也会刷新 `sources`（无标签提示随之出现）。
 
 ## 6. 测试
 
@@ -393,10 +396,28 @@ frontend/
 | M2 | 同上 | 新建：名称获得焦点、符号默认 ◇；空名称显示"请填写名称"，输入后错误消失；创建后表单收起，表格末尾与左栏出现 Board Games（slug board-games），提示"已新建领域「Board Games」" | ✅ 2026-12-03 |
 | M3 | 同上 | 编辑 AI 只发送 `{ description }`；未改动保存 → 收起且不发请求；科技改名为 AI → 表单顶部显示"已有同名的启用领域"，表单保持打开 | ✅ 2026-12-03 |
 | M4 | 同上 | 归档体育 → 表格与左栏消失、出现"已归档（1）"及提示；点"撤销" → 恢复到表格与左栏，折叠区消失 | ✅ 2026-12-03 |
-| P9 | `src/app/pages.test.tsx` | 左栏"信息源与领域" → `/manage/domains`；标题、入口与"领域"子页 `aria-current`；阅读上下文"信息源与领域"；切到"信息源"显示 2e-2 占位，入口仍高亮 | ✅ 2026-12-03 |
+| P9 | `src/app/pages.test.tsx` | 左栏"信息源与领域" → `/manage/domains`；标题、入口与"领域"子页 `aria-current`；阅读上下文"信息源与领域"；切到"信息源"显示 2e-2 占位，入口仍高亮（2e-2 起改为显示信息源表格，见下方） | ✅ 2026-12-03 |
 | C5 | `src/components/Sidebar/SidebarNav.test.tsx` | MY EDITION 现为 4 项（含"▦信息源与领域"） | ✅ 2026-12-03 |
 | IN8 | `e2e/integration/app.spec.ts` | 真实后端：新建 Board Games → 表格与左栏出现、刷新仍在；归档 → 左栏消失、刷新后"已归档（1）"；恢复 → 左栏回来 | ✅ 2026-12-03 |
 | V2 / V11 | `e2e/visual.spec.ts` | 路由列表加入 `/manage/domains`：5 种尺寸无横向溢出、无控制台错误 | ✅ 2026-12-03 |
+
+### 阶段 2e-2 测试清单（2026-12-03 确认）
+
+| 编号 | 位置 | 场景 → 期望 | 状态 |
+|---|---|---|---|
+| L27 | `src/lib/sourceForms.test.ts` | `validateSourceDraft`：空名称、65 字名称、空网址、ftp / 缺协议 / 只有协议的网址、没有任何标签、2001 字备注 → 各自报错；只勾 general、只带领域、带首尾空格的 http 网址 → 通过；新建初始值为网页、启用、无标签 | ✅ 2026-12-03 |
+| L28 | 同上 | `toSourceChanges`：没改 / 只换标签顺序 / 只多空格 → `{}`；减少标签 → 完整 `domainIds`；改启用与备注 → 只含这两项（备注去空白） | ✅ 2026-12-03 |
+| L29 | 同上 | `describeFetchStatus`：从未抓取 → "尚未抓取"；3 小时前成功 → "3 小时前 · 成功"；失败带原因 → "… · 失败：超时"；失败无原因 → "… · 失败" | ✅ 2026-12-03 |
+| S22 | `src/services/mockApi.test.ts` | 新建：网址规范化（`https://Example.com` → `https://example.com/`）、标签带 slug；规范化后重复 → 409 conflict；没有标签 → 422；只 general → 通过；已归档领域作标签 → 422；只改备注保留标签；清空标签且非 general → 422；改为只 general → 通过；改网址撞上已有 → 409；列表按名称排序 | ✅ 2026-12-03 |
+| S23 | 同上 | 8 个演示信息源；归档影视 → BFI 标签清空；删除 BFI → 列表中消失，再删 → NotFoundError | ✅ 2026-12-03 |
+| HA1+ | `src/services/httpApi.test.ts` | 4 个信息源方法的请求方法、网址、请求体（含 id 编码） | ✅ 2026-12-03 |
+| M5 | `src/features/manage/SourcesPanel.test.tsx` | 8 个演示信息源按名称排序；类型"网页"、"尚未抓取"、开关各 8 个；标签小块；无"没有标签"提示；网址外链新标签页打开且 `rel="noopener noreferrer"` | ✅ 2026-12-03 |
+| M6 | 同上 | 新建：名称获得焦点、类型默认网页；空提交显示名称 / 网址 / 标签三个错误；勾选 AI 后标签错误消失；`example.com/...` → 网址格式错误；修正后创建 → 表单收起、表格出现 Example Feed（AI、RSS / Atom）与提示；再用大小写不同的同一网址新建 → 表单顶部"已有使用该 url 的信息源"，表单与内容保留 | ✅ 2026-12-03 |
+| M7 | 同上 | 编辑 Stanford HAI：AI 换成科技 → 只发送 `{ domainIds: ['mock-domain-tech'] }`，行内显示科技、提示"已保存"；点 BFI 开关 → 发送 `{ enabled: false }`，开关变为关、提示"已停用「BFI」" | ✅ 2026-12-03 |
+| M8 | 同上 | 删除 NBA Stats：先出现确认 / 取消，取消后仍在；确认后消失并提示；到"领域"子页归档影视 → 回到"信息源"，BFI 显示"无标签：不会进入任何领域"，上方提示"有 1 个信息源没有标签…" | ✅ 2026-12-03 |
+| P9 | `src/app/pages.test.tsx` | 同 2e-1，但切到"信息源"后显示"信息源"表格 | ✅ 2026-12-03 |
+| IN9 | `e2e/integration/app.spec.ts` | 真实后端：8 个演示信息源；新建 Example Feed（RSS、AI）→ 刷新后仍在（RSS / Atom、AI、尚未抓取）；关闭启用 → 刷新后仍为关；删除 → 刷新后消失，回到 8 个 | ✅ 2026-12-03 |
+| V2 / V11 | `e2e/visual.spec.ts` | 路由列表加入 `/manage/sources`：5 种尺寸无横向溢出、无控制台错误 | ✅ 2026-12-03 |
 
 ## 7. 常用命令
 

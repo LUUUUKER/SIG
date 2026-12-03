@@ -1,6 +1,6 @@
 /**
  * 概览 / Overview
- * 集成测试 IN1–IN8（2d-2；IN8 领域管理为 2e-1）：前端 http 模式 + 真实后端 + sig_e2e 库（每次运行整库重建并写入演示数据）。
+ * 集成测试 IN1–IN9（2d-2；IN8 领域管理为 2e-1，IN9 信息源管理为 2e-2）：前端 http 模式 + 真实后端 + sig_e2e 库（每次运行整库重建并写入演示数据）。
  * 证明页面的数据确实来自后端，而且写操作（收藏、更新）真的落进了数据库。用例按顺序执行；会改数据的
  * IN4 自己还原，IN5 新增的 3 条放在后面且不影响 IN6、IN7。
  * Integration tests IN1–IN7: http-mode frontend, real backend, freshly recreated sig_e2e. They prove the
@@ -10,7 +10,7 @@
  * 包含 / Contents
  * - DEFAULT_DOMAIN_NAMES：后端默认七领域的名称与顺序。/ the backend's default domains in order.
  * - articleCards(page)：列表卡片（通过收藏按钮定位）。/ article cards located via their save buttons.
- * - IN1–IN8。
+ * - IN1–IN9。
  */
 import { expect, test, type Locator, type Page } from '@playwright/test'
 
@@ -161,4 +161,40 @@ test('IN8: domain management persists on the backend and drives the sidebar', as
   await page.getByRole('button', { name: '恢复「Board Games」' }).click()
   await expect(domainsNav.getByRole('link', { name: 'Board Games' })).toBeVisible()
   await expect(page.getByText(/^已归档（/)).toHaveCount(0)
+})
+
+test('IN9: source management (create with a tag, toggle enabled, delete) persists on the backend', async ({ page }) => {
+  await page.goto('/manage/sources')
+  const table = page.getByRole('table', { name: '信息源' })
+  await expect(table.getByRole('row')).toHaveCount(9) // 表头 + 8 个演示信息源 / header + 8 demo sources
+
+  await page.getByRole('button', { name: '新建信息源' }).click()
+  const form = page.getByRole('form', { name: '新建信息源' })
+  await form.getByLabel('名称').fill('Example Feed')
+  await form.getByLabel('网址').fill('https://example.com/feed.xml')
+  await form.getByLabel('类型').selectOption('rss')
+  await form.getByRole('checkbox', { name: 'AI' }).check()
+  await form.getByRole('button', { name: '创建' }).click()
+  await expect(form).toHaveCount(0)
+
+  await page.reload() // 存在后端数据库 / persisted on the backend
+  const createdRow = table.getByRole('row').filter({ hasText: 'Example Feed' })
+  await expect(createdRow.getByText('RSS / Atom')).toBeVisible()
+  await expect(createdRow.getByText('AI', { exact: true })).toBeVisible()
+  await expect(createdRow.getByText('尚未抓取')).toBeVisible()
+
+  const enabledSwitch = page.getByRole('switch', { name: '启用「Example Feed」' })
+  await expect(enabledSwitch).toBeChecked()
+  await enabledSwitch.click()
+  await expect(enabledSwitch).not.toBeChecked()
+  await expect(enabledSwitch).toBeEnabled() // 保存完成 / save finished
+  await page.reload()
+  await expect(page.getByRole('switch', { name: '启用「Example Feed」' })).not.toBeChecked()
+
+  await page.getByRole('button', { name: '删除「Example Feed」' }).click()
+  await page.getByRole('button', { name: '确认删除「Example Feed」' }).click()
+  await expect(createdRow).toHaveCount(0)
+  await page.reload()
+  await expect(table.getByRole('row')).toHaveCount(9)
+  await expect(table.getByRole('row').filter({ hasText: 'Example Feed' })).toHaveCount(0)
 })

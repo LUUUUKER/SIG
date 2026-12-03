@@ -1,7 +1,7 @@
 /**
  * 概览 / Overview
  * 演示 API 测试 S1–S6、S20–S21：信息流过滤、系统文件夹收藏、模拟更新、活动搜索、演示对话、找不到的对象；
- * 领域管理（新建、修改、重排、归档、恢复，2e-1）。
+ * 领域管理（新建、修改、重排、归档、恢复，2e-1）；信息源管理 S22–S23（2e-2）。
  * Tests S1–S6 for the mock API: feed filtering, saving to the system folder, simulated refresh, events,
  * chat, not-found.
  */
@@ -173,6 +173,67 @@ describe('mockApi domain management', () => {
     expect(restored.archivedAt).toBeNull()
     expect((await api.getDomains()).map((domain) => domain.slug)).toContain('sports')
     expect((await api.getFeed()).articles.some((article) => article.domain.slug === 'sports')).toBe(true)
+  })
+})
+
+describe('mockApi source management', () => {
+  it('S22: creates and updates sources with normalized-URL duplicates, tagging rules and tag replacement', async () => {
+    const api = makeApi()
+    const [ai, tech] = await api.getDomains()
+    const draft = {
+      name: 'Example',
+      url: 'https://Example.com',
+      kind: 'rss' as const,
+      isGeneral: false,
+      domainIds: [ai.id],
+      enabled: true,
+      notes: '',
+    }
+
+    const created = await api.createSource(draft)
+    expect(created).toMatchObject({ url: 'https://example.com/', domains: [{ id: ai.id, slug: 'ai' }] })
+    expect(created.lastFetchedAt).toBeNull()
+    await expect(api.createSource({ ...draft, name: 'Again', url: 'https://example.com/' })).rejects.toMatchObject({
+      status: 409,
+      code: 'conflict',
+    })
+    await expect(api.createSource({ ...draft, url: 'https://b.example', domainIds: [] })).rejects.toMatchObject({
+      status: 422,
+      message: '信息源需要标为 general，或至少带一个领域标签',
+    })
+    expect((await api.createSource({ ...draft, url: 'https://c.example', domainIds: [], isGeneral: true })).isGeneral).toBe(
+      true,
+    )
+    await api.archiveDomain(tech.id)
+    await expect(api.createSource({ ...draft, url: 'https://d.example', domainIds: [tech.id] })).rejects.toMatchObject({
+      status: 422,
+    })
+
+    const notesOnly = await api.updateSource(created.id, { notes: '只改备注' })
+    expect(notesOnly.domains.map((tag) => tag.id)).toEqual([ai.id])
+    await expect(api.updateSource(created.id, { domainIds: [] })).rejects.toMatchObject({ status: 422 })
+    const generalOnly = await api.updateSource(created.id, { isGeneral: true, domainIds: [] })
+    expect(generalOnly).toMatchObject({ isGeneral: true, domains: [] })
+    const bfi = (await api.listSources()).find((source) => source.name === 'BFI')!
+    await expect(api.updateSource(bfi.id, { url: 'https://EXAMPLE.com' })).rejects.toMatchObject({ status: 409 })
+
+    const names = (await api.listSources()).map((source) => source.name)
+    expect(names).toEqual([...names].sort((a, b) => a.localeCompare(b, 'en')))
+  })
+
+  it('S23: deletes sources (404 afterwards), and archiving a domain drops it from source tags', async () => {
+    const api = makeApi()
+    const sources = await api.listSources()
+    expect(sources).toHaveLength(8)
+    const bfi = sources.find((source) => source.name === 'BFI')!
+
+    const film = (await api.getDomains()).find((domain) => domain.slug === 'film')!
+    await api.archiveDomain(film.id)
+    expect((await api.listSources()).find((source) => source.id === bfi.id)!.domains).toEqual([])
+
+    await api.deleteSource(bfi.id)
+    expect((await api.listSources()).some((source) => source.id === bfi.id)).toBe(false)
+    await expect(api.deleteSource(bfi.id)).rejects.toBeInstanceOf(NotFoundError)
   })
 })
 

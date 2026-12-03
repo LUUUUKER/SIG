@@ -31,6 +31,9 @@ import type {
   Feed,
   RefreshRun,
   RefreshTrigger,
+  SourceChanges,
+  SourceDraft,
+  SourceInfo,
 } from './types'
 
 export interface SigApi {
@@ -48,6 +51,14 @@ export interface SigApi {
   restoreDomain(domainId: string): Promise<DomainInfo>
   /** 重排启用领域：ids 必须恰好是全部启用领域。/ Reorder; ids must be exactly the active domains. */
   reorderDomains(orderedIds: string[]): Promise<DomainInfo[]>
+  /** 全部信息源，按名称排序（2e-2）。/ All sources, by name. */
+  listSources(): Promise<SourceInfo[]>
+  /** 新建信息源；网址重复 → 409；无标签或标签不是启用领域 → 422。/ Create; 409 duplicate URL, 422 bad tags. */
+  createSource(draft: SourceDraft): Promise<SourceInfo>
+  /** 修改信息源（只改传入字段；传了 domainIds 就整体替换标签）。/ Partial update; domainIds replaces tags. */
+  updateSource(sourceId: string, changes: SourceChanges): Promise<SourceInfo>
+  /** 删除信息源（已有文章的原文链接保留）；不存在 → 404。/ Delete; existing article links stay. */
+  deleteSource(sourceId: string): Promise<void>
   /** 当前信息流：新闻与名人动态限 24h，精选文章不限；附头版。/ Current feed with headlines. */
   getFeed(): Promise<Feed>
   /** 单篇文章（含已超出 24h 的收藏）；不存在抛 NotFoundError。/ One article; NotFoundError if missing. */
