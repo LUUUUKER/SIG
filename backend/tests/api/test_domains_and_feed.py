@@ -35,7 +35,7 @@ def test_domains_list(client: TestClient, seeded_session: Session) -> None:
     assert response.status_code == 200
     body = response.json()
     assert [domain["slug"] for domain in body] == DEFAULT_SLUGS
-    assert set(body[0]) == {"id", "slug", "name", "mark", "description", "sortOrder"}
+    assert set(body[0]) == {"id", "slug", "name", "mark", "description", "sortOrder", "archivedAt"}
 
     _archive(seeded_session, "film")
     assert [domain["slug"] for domain in client.get("/api/domains").json()] == DEFAULT_SLUGS[:-1]

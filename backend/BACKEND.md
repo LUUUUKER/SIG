@@ -2,7 +2,7 @@
 
 > 维护规则：后端任何文件的新增、删除、改名，以及接口、调用链、数据表、测试的变化，都要**在同一次改动里**更新本文件。状态列如实标注：✅ 已实现 ／ 📝 计划中。测试状态标注：⬜ 未运行 ／ ✅ 通过 ／ ❌ 失败。
 >
-> 最近更新：2026-12-02 · 阶段 0 完成；阶段 2a 完成（表结构、迁移、演示数据；23 项测试通过）；阶段 2b 完成（读取类接口；共 37 项测试通过）。开发命令见 [../docs/DEVELOPMENT.md](../docs/DEVELOPMENT.md)。
+> 最近更新：2026-12-02 · 阶段 0 完成；阶段 2a 完成（表结构、迁移、演示数据；23 项测试通过）；阶段 2b 完成（读取类接口，37 项测试通过）；阶段 2c-1 完成（领域 / 信息源 / 收藏夹增删改查；共 52 项测试通过）。开发命令见 [../docs/DEVELOPMENT.md](../docs/DEVELOPMENT.md)。
 
 ## 1. 概览
 
@@ -37,10 +37,10 @@ backend/
 │  ├─ main.py                 应用入口
 │  ├─ core/                   config.py 配置、clock.py 当前时间、errors.py 业务错误
 │  ├─ db/session.py           Engine、Session 工厂、数据库检查
-│  ├─ api/                    路由：deps、errors、health、domains、feed、articles、collections
+│  ├─ api/                    路由：deps、errors、health、domains、sources、feed、articles、collections
 │  ├─ schemas/                Pydantic 接口模型（camelCase 输出）
-│  ├─ services/               业务逻辑：freshness、headlines、feed、articles、collections
-│  ├─ repositories/           查询：domains、articles、analyses、collections、refresh_runs
+│  ├─ services/               业务逻辑：common、freshness、headlines、feed、articles、domains、sources、collections
+│  ├─ repositories/           查询：domains、sources、articles、analyses、collections、refresh_runs
 │  ├─ models/                 ORM 模型（每个文件一组表）
 │  ├─ demo/                   演示内容（纯数据）与幂等种子写入
 │  └─ scripts/seed_demo.py    命令行：写入演示数据
@@ -55,7 +55,10 @@ backend/
    ├─ test_schemas.py         SC1
    ├─ api/                    接口测试（conftest：演示数据 + 固定时间 + 依赖覆盖）
    │  ├─ test_domains_and_feed.py           A1–A4
-   │  └─ test_articles_and_collections.py   A5–A8
+   │  ├─ test_articles_and_collections.py   A5–A8
+   │  ├─ test_domains_write.py              DM1–DM5
+   │  ├─ test_sources.py                    SR1–SR4
+   │  └─ test_collections_write.py          CL1–CL6
    └─ db/                     需要数据库的测试
       ├─ factories.py         造数据与"期望违反约束"辅助
       ├─ test_database_env.py I1、I2
@@ -87,18 +90,21 @@ backend/
 | `app/demo/seed.py` | ✅ | `seed_demo()`、`ensure_default_domains()`、`ensure_system_collection()`、`ensure_demo_sources()`、`upsert_demo_articles()`、`SeedSummary` | 幂等写入；`reset` 只刷新未收藏的演示文章；不动用户自建数据与归档状态 |
 | `app/scripts/seed_demo.py` | ✅ | `main(argv)` | `uv run python -m app.scripts.seed_demo [--reset]`，一个事务内写入并打印摘要 |
 | `app/core/clock.py` | ✅ | `get_now()` | 当前 UTC 时间；作为依赖注入，测试可固定 |
-| `app/core/errors.py` | ✅ | `AppError`、`NotFoundError` | 业务错误（带状态码与稳定错误代码） |
+| `app/core/errors.py` | ✅ | `AppError`、`NotFoundError`、`ConflictError`、`ForbiddenError`、`InvalidInputError` | 业务错误：404 not_found、409 conflict、403 forbidden、422 validation_error（格式正确但违反业务规则） |
 | `app/api/deps.py` | ✅ | `get_db()`、`DbSession`、`Now` | 每请求一个 Session（结束关闭、未提交回滚）；写库的 service 自行 `commit()`，保证响应前已落库 |
 | `app/api/errors.py` | ✅ | `register_error_handlers()`、`error_response()` | 统一 `{"error": {code, message, details?}}`：AppError、422 validation_error（含逐项 loc）、框架 404 not_found、未预料 500 internal_error |
-| `app/api/domains.py` · `feed.py` · `articles.py` · `collections.py` | ✅ | 各路由函数 | 只做参数校验与调用 service，再转成接口模型 |
-| `app/schemas/common.py` | ✅ | `CamelModel` | 输出 camelCase、可从 ORM 读取、代码中仍用 snake_case |
-| `app/schemas/domain.py` · `article.py` · `feed.py` · `collection.py` · `errors.py` | ✅ | `DomainOut`、`DomainRef`、`ArticleOut`、`article_to_out()`、`AnalysisOut`、`ArticleCollectionsOut`、`FeedOut`、`CollectionOut`、`CollectionItemOut`、`ErrorResponse` | 接口模型；内容类型返回代码 news / curated / people，领域返回 `{slug, name, mark}`，中文显示由前端映射 |
+| `app/api/domains.py` · `sources.py` · `feed.py` · `articles.py` · `collections.py` | ✅ | 各路由函数 | 只做参数校验与调用 service，再转成接口模型；PATCH 用 `model_dump(exclude_unset=True)` 只取请求中出现的字段（显式 null 忽略） |
+| `app/schemas/common.py` | ✅ | `CamelModel`、`Name`、`Mark`、`ShortText`、`LongText`、`OrderUpdate` | 输出 / 输入均为 camelCase、可从 ORM 读取；字符串类型自动去首尾空白并限长（名称 1–64、标记 1–8、说明 ≤500、备注 ≤2000） |
+| `app/schemas/domain.py` · `source.py` · `article.py` · `feed.py` · `collection.py` · `errors.py` | ✅ | 输出：`DomainOut`（2c-1 增加 `archivedAt`）、`DomainRef`、`SourceOut`、`SourceDomainTag`、`ArticleOut`、`article_to_out()`、`AnalysisOut`、`ArticleCollectionsOut`、`FeedOut`、`CollectionOut`、`CollectionItemOut`、`ErrorResponse`；输入：`DomainCreate / Update`、`SourceCreate / Update`（url 为 http(s)）、`CollectionCreate / Update`、`CollectionItemWrite`、`CollectionItemNoteUpdate`、`ArticleCollectionsUpdate` | 接口模型；内容类型返回代码 news / curated / people，领域返回 `{slug, name, mark}`，中文显示由前端映射 |
 | `app/services/freshness.py` | ✅ | `is_within_24h()`、`feed_window()` | 与前端 `lib/freshness.ts` 相同规则（含 24h、容忍未来 5 分钟） |
 | `app/services/headlines.py` | ✅ | `pick_headlines(articles, now, domain_order)` | 与前端 `lib/headlines.ts` 相同规则，按启用领域顺序 |
 | `app/services/feed.py` | ✅ | `get_feed()`、`list_domains()`、`FeedResult` | 组装信息流：SQL 窗口过滤 → 头版 → 上次成功更新时间 |
 | `app/services/articles.py` | ✅ | `get_article()`、`get_or_create_analysis()`、`AnalysisGenerator`、`DemoAnalysisGenerator`、`get_analysis_generator()` | 文章读取；分析懒生成并缓存（生成器可替换，阶段 3 换 LLM） |
-| `app/services/collections.py` | ✅ | `list_collections()`、`list_items()`、`collection_ids_for_article()` | 收藏夹读取（增删改在 2c） |
-| `app/repositories/*.py` | ✅ | `domains.list_active`、`articles.list_feed_candidates / get / with_relations`、`analyses.get / insert_if_absent`、`collections.list_with_item_counts / get / list_items / collection_ids_for_article`、`refresh_runs.latest_succeeded_finished_at` | 只写查询；文章一律预加载领域、聚类、原文链接（避免 N+1）；分析写入用 ON CONFLICT DO NOTHING |
+| `app/services/common.py` | ✅ | `commit_or_conflict()`、`apply_order()`、`SORT_ORDER_STEP` | 提交时把并发下漏网的唯一约束冲突转成 409；批量重排校验"恰好全部且不重复"后写 10、20、30… |
+| `app/services/domains.py` | ✅ | `slugify()`、`unique_slug()`、`list_domains()`、`get_domain()`、`create_domain()`、`update_domain()`、`archive_domain()`、`restore_domain()`、`reorder_domains()` | slug：英文名 → 小写连字符，中文名 → `d-` + 6 位随机十六进制，冲突加 -2、-3；创建后不变。归档时解除信息源标签并 `expire_all()`（批量删除不会更新内存中的关系）；恢复不自动加回标签 |
+| `app/services/sources.py` | ✅ | `list_sources()`、`get_source()`、`create_source()`、`update_source()`、`delete_source()`、`resolve_domains()`、`ensure_tagged()` | 规则：general 或至少一个标签；标签必须是存在且启用的领域；url 唯一 |
+| `app/services/collections.py` | ✅ | 读取：`list_collections()`、`list_items()`、`collection_ids_for_article()`、`get_collection()`；写：`create_collection()`、`update_collection()`、`delete_collection()`、`reorder_collections()`、`save_item()`、`update_note()`、`remove_item()`、`set_article_collections()` | 系统文件夹不能改名、不能删（403），可改说明；收藏与取消幂等（重复收藏保留原加入时间）；一次性设定保留已在文件夹的备注与时间 |
+| `app/repositories/*.py` | ✅ | `domains.list_active / list_all / get / list_by_ids / slug_exists / active_name_taken / max_sort_order / remove_tags`、`sources.list_all / get / url_taken`、`collections.name_taken / max_sort_order / list_non_system / list_by_ids / get_item / delete_item / items_for_article`、`articles.list_feed_candidates / get / with_relations`、`analyses.get / insert_if_absent`、`collections.list_with_item_counts / get / list_items / collection_ids_for_article`、`refresh_runs.latest_succeeded_finished_at` | 只写查询；文章一律预加载领域、聚类、原文链接（避免 N+1）；分析写入用 ON CONFLICT DO NOTHING |
 
 ## 4. 数据表（阶段 2a，迁移 `0001`）
 
@@ -119,20 +125,37 @@ backend/
 
 ## 5. 接口
 
-错误统一为 `{"error": {"code", "message", "details"?}}`；`code` 取值：`not_found`、`validation_error`、`method_not_allowed`、`internal_error`。
+错误统一为 `{"error": {"code", "message", "details"?}}`；`code` 取值：`not_found`（404）、`conflict`（409）、`forbidden`（403）、`validation_error`（422）、`method_not_allowed`（405）、`internal_error`（500）。
 
-| 方法 | 路径 | 状态 | 返回 |
+| 方法 | 路径 | 状态 | 说明 |
 |---|---|---|---|
-| GET | `/api/health` | ✅ | 200 `{"status":"ok","database":"ok"}`；数据库不可用 503 |
-| GET | `/api/domains` | ✅ | `DomainOut[]`：未归档领域，按 `sort_order`、名称 |
-| GET | `/api/feed` | ✅ | `FeedOut`：`lastRunAt`（最近一次**成功**更新的完成时间，没有则 null）、`articles`（24h 内新闻与名人动态 + 全部精选文章，排除归档领域，时间倒序）、`headlines`（按领域顺序每领域一条） |
-| GET | `/api/articles/{id}` | ✅ | `ArticleOut`（含原文链接、`latestDevelopmentAt`）；归档领域的文章仍可读；不存在 404 |
-| GET | `/api/articles/{id}/analysis` | ✅ | `AnalysisOut`；首次请求生成并缓存（2b 为演示生成器）；不存在 404 |
-| GET | `/api/articles/{id}/collections` | ✅ | `{collectionIds: []}`；文章不存在 404 |
-| GET | `/api/collections` | ✅ | `CollectionOut[]`（含 `itemCount`）：系统文件夹在前，其余按 `sort_order`、名称 |
-| GET | `/api/collections/{id}/items` | ✅ | `CollectionItemOut[]`：文章 + `addedAt` + `note`，最近加入在前；ID 非 UUID → 422；不存在 → 404 |
+| GET | `/api/health` | ✅ | 200 ok/ok；数据库不可用 503 |
+| GET | `/api/domains?includeArchived=true` | ✅ | `DomainOut[]`；默认只含启用领域；包含归档时归档的排在后面 |
+| POST | `/api/domains` | ✅ | `{name, description?, mark?}` → 201；启用领域重名 409；slug 自动生成 |
+| PUT | `/api/domains/order` | ✅ | `{ids}` 必须恰好是全部启用领域 → 新顺序；否则 422 |
+| PATCH | `/api/domains/{id}` | ✅ | name / description / mark / sortOrder；slug 不变；重名 409 |
+| DELETE | `/api/domains/{id}` | ✅ | 归档 + 解除信息源标签 → 204（幂等） |
+| POST | `/api/domains/{id}/restore` | ✅ | 恢复；名称被占用 409；标签不自动恢复 |
+| GET | `/api/sources` | ✅ | `SourceOut[]`（含标签），按名称 |
+| POST | `/api/sources` | ✅ | `{name, url, kind, isGeneral?, domainIds?, enabled?, notes?}` → 201；url 非 http(s) / 无标签 / 领域无效或已归档 → 422；url 重复 409 |
+| PATCH | `/api/sources/{id}` | ✅ | 部分修改；`domainIds` 出现时整体替换 |
+| DELETE | `/api/sources/{id}` | ✅ | 204；已有文章的原文链接保留，`source_id` 置空 |
+| GET | `/api/feed` | ✅ | `FeedOut`：`lastRunAt`（最近一次成功更新，没有则 null）、`articles`、`headlines` |
+| GET | `/api/articles/{id}` | ✅ | `ArticleOut`；归档领域的文章仍可读；不存在 404 |
+| GET | `/api/articles/{id}/analysis` | ✅ | 首次请求生成并缓存（演示生成器） |
+| GET | `/api/articles/{id}/collections` | ✅ | `{collectionIds}` |
+| PUT | `/api/articles/{id}/collections` | ✅ | `{collectionIds}` 一次性设定所在文件夹；文件夹不存在 422，文章不存在 404 |
+| GET | `/api/collections` | ✅ | `CollectionOut[]`（含 `itemCount`），系统文件夹在前 |
+| POST | `/api/collections` | ✅ | `{name, description?}` → 201；重名 409 |
+| PUT | `/api/collections/order` | ✅ | `{ids}` 必须恰好是全部用户文件夹 |
+| PATCH | `/api/collections/{id}` | ✅ | 改名 / 说明 / 顺序；"稍后阅读"改名 403 |
+| DELETE | `/api/collections/{id}` | ✅ | 204（只删关系，文章保留）；"稍后阅读" 403 |
+| GET | `/api/collections/{id}/items` | ✅ | 最近加入在前；非 UUID 422；不存在 404 |
+| PUT | `/api/collections/{id}/items/{articleId}` | ✅ | 收藏（幂等，请求体 `{note?}` 可省略） |
+| PATCH | `/api/collections/{id}/items/{articleId}` | ✅ | `{note}`；不在该文件夹 404 |
+| DELETE | `/api/collections/{id}/items/{articleId}` | ✅ | 取消收藏（幂等）→ 204 |
 
-2c 计划（📝）：领域 / 信息源 / 收藏夹增删改查、`POST /api/refresh-runs`、`GET /api/refresh-runs/{id}`、`POST /api/events/search`、`POST /api/chat`。
+2c-2 计划（📝）：`POST /api/refresh-runs`、`GET /api/refresh-runs/{id}`、启动时修复残留 running、`POST /api/events/search`、`POST /api/chat`。
 
 ## 6. 调用链
 
@@ -142,7 +165,10 @@ backend/
 4. **信息流**：`GET /api/feed` → 依赖 `get_db`、`get_now` → `feed_service.get_feed(session, now)`：`feed_window(now)` → `articles_repo.list_feed_candidates`（SQL：窗口内 news / people + 全部 curated，排除归档领域，预加载关系）→ `pick_headlines(articles, now, 启用领域顺序)` → `refresh_runs_repo.latest_succeeded_finished_at` → 路由用 `article_to_out` 组装 `FeedOut`。
 5. **深度分析**：`GET /api/articles/{id}/analysis` → 依赖 `get_analysis_generator`（2b 为 `DemoAnalysisGenerator`）→ `get_or_create_analysis`：`get_article`（不存在抛 `NotFoundError` → 处理器返回 404）→ 有缓存直接返回；否则 `generator.generate` → `insert_if_absent`（ON CONFLICT DO NOTHING）→ `commit` → 重新读取。
 6. **收藏夹文章**：`GET /api/collections/{id}/items` → FastAPI 校验 UUID（失败 → 422 validation_error）→ `collections_service.list_items`（文件夹不存在 → 404）→ `collections_repo.list_items`（预加载文章与关系，最近加入在前）→ `CollectionItemOut[]`。
-7. **数据库测试**：会话开始 `test_database_url` 夹具 → `resolve_test_database_url()`（`TEST_DATABASE_URL` 或把库名换成 `sig_test`）→ `ensure_test_database()`（连不上时提示先启动数据库并失败）→ Alembic 迁移到 head；每个测试 `db_session` 在外层事务中以保存点方式运行，结束回滚。
+7. **归档领域**：`DELETE /api/domains/{id}` → `domains_service.archive_domain(session, id, now)`：取领域（404）→ 已归档则返回（幂等）→ 写 `archived_at` → `domains_repo.remove_tags` → 提交 → `expire_all()` → 204。
+8. **新建信息源**：`POST /api/sources` → Pydantic 校验（名称、http(s) url、kind）→ `sources_service.create_source`：url 重复 → 409 → `resolve_domains`（不存在或已归档 → 422）→ `ensure_tagged`（既不 general 又无标签 → 422）→ 写入 → `commit_or_conflict` → 重新读取（含标签）→ 201。
+9. **"收藏到…"**：`PUT /api/articles/{id}/collections` → `set_article_collections`：文章（404）→ 文件夹去重后全部存在（否则 422）→ 删除不在目标中的收藏、加入新的、保留已有的 → 提交 → 返回当前文件夹 ID。
+10. **数据库测试**：会话开始 `test_database_url` 夹具 → `resolve_test_database_url()`（`TEST_DATABASE_URL` 或把库名换成 `sig_test`）→ `ensure_test_database()`（连不上时提示先启动数据库并失败）→ Alembic 迁移到 head；每个测试 `db_session` 在外层事务中以保存点方式运行，结束回滚。
 
 ## 7. 测试清单
 
@@ -191,13 +217,28 @@ backend/
 
 | 编号 | 文件 | 场景 | 期望 | 状态 |
 |---|---|---|---|---|
-| A1 | `tests/api/test_domains_and_feed.py` | `GET /api/domains`；归档"影视"后再请求 | 7 个按顺序、字段 camelCase；归档后 6 个 | ✅ 2026-12-02 |
+| A1 | `tests/api/test_domains_and_feed.py` | `GET /api/domains`；归档"影视"后再请求 | 7 个按顺序、字段 camelCase（2c-1 起含 `archivedAt`）；归档后 6 个 | ✅ 2026-12-02 |
 | A2 | `tests/api/test_domains_and_feed.py` | `GET /api/feed`；再加一条成功和一条更晚的失败更新记录 | 16 篇（无过期新闻、7 篇精选）、时间倒序、内容类型为代码、领域为 `{slug,name,mark}`、全部演示；7 条头版按领域顺序且 AI 为 `news-ai-agents`；`lastRunAt` 先为 null，后为成功那条的完成时间 | ✅ 2026-12-02 |
 | A3 | `tests/api/test_domains_and_feed.py` | 归档"影视"后 `GET /api/feed` | 文章与头版中都没有影视 | ✅ 2026-12-02 |
 | A4 | `tests/api/test_domains_and_feed.py` | 插入发布于 −24h、−24h1s、+5m、+6m 的新闻 | 前后两端在窗口内的出现，其余不出现 | ✅ 2026-12-02 |
 | A5 | `tests/api/test_articles_and_collections.py` | 文章详情；不存在的文章；未知路由；归档领域的文章 | 字段齐全（最新进展晚于发布）；两种 404 都是统一格式；归档领域文章仍 200 | ✅ 2026-12-02 |
 | A6 | `tests/api/test_articles_and_collections.py` | 连续两次请求分析；不存在的文章 | 首次生成（demo、isDemo）；第二次内容相同且库中只有 1 行；404 | ✅ 2026-12-02 |
 | A7 | `tests/api/test_articles_and_collections.py` | 文件夹列表与文件夹内文章；不存在的文件夹；非 UUID | 系统文件夹在前、数量 0 / 2；文章按加入时间倒序并带备注；404 not_found；422 validation_error（loc 指向 collection_id） | ✅ 2026-12-02 |
+| DM1 | `tests/api/test_domains_write.py` | 新建 "Board Games!" / "游戏" / 与 AI 重名 / 空白名称 | slug `board-games` / `d-xxxxxx`、默认标记 ◇ / 409 conflict / 422；新领域排在最后 | ✅ 2026-12-02 |
+| DM2 | `tests/api/test_domains_write.py` | 只改说明；改名；改成"科技"；不存在的 ID | 其他字段不变；slug 仍为 `ai`；409；404 | ✅ 2026-12-02 |
+| DM3 | `tests/api/test_domains_write.py` | 归档 AI；再归档一次 | 默认列表无、`includeArchived` 有且 `archivedAt` 非空；AI 标签数为 0；仍 204 | ✅ 2026-12-02 |
+| DM4 | `tests/api/test_domains_write.py` | 归档后恢复"影视"；再归档并新建同名"影视"后恢复 | 回到列表、BFI 不自动恢复标签；409 | ✅ 2026-12-02 |
+| DM5 | `tests/api/test_domains_write.py` | 倒序重排；少一个；含未知 ID | 新顺序持久；422；422 | ✅ 2026-12-02 |
+| SR1 | `tests/api/test_sources.py` | 新建带两个标签的源；非法 url；重复 url | 标签顺序与状态正确、出现在列表；422；409 | ✅ 2026-12-02 |
+| SR2 | `tests/api/test_sources.py` | 无标签非 general；用已归档领域；用不存在的领域；只 general | 422；422；422；201 且标签为空 | ✅ 2026-12-02 |
+| SR3 | `tests/api/test_sources.py` | 替换标签；只改备注；把标签改成空 | 标签为 finance；标签不变；422 | ✅ 2026-12-02 |
+| SR4 | `tests/api/test_sources.py` | 删除 BFI；再删一次 | 204、文章链接保留且 `source_id` 为空、文章仍可读；404 | ✅ 2026-12-02 |
+| CL1 | `tests/api/test_collections_write.py` | 新建、改名、重名；改"稍后阅读"名称 / 删除 / 改说明 | 201、改名生效、409；403 forbidden / 403 / 可以 | ✅ 2026-12-02 |
+| CL2 | `tests/api/test_collections_write.py` | 连续收藏两次（第二次带备注）；收藏不存在的文章 / 到不存在的文件夹 | 只有 1 条、加入时间不变、备注更新；404；404 | ✅ 2026-12-02 |
+| CL3 | `tests/api/test_collections_write.py` | 改备注；给不在文件夹的文章改备注；连续取消两次 | 备注更新；404；两次都 204 且文件夹为空 | ✅ 2026-12-02 |
+| CL4 | `tests/api/test_collections_write.py` | 文章同时在临时文件夹与系统文件夹，删除临时文件夹 | 204；文章仍可读；只剩系统文件夹；已删文件夹的文章列表 404 | ✅ 2026-12-02 |
+| CL5 | `tests/api/test_collections_write.py` | 从 {保留, 移除} 设为 {保留, 系统}；含不存在的文件夹；不存在的文章；设为空 | 结果正确且"保留"的备注还在、"移除"已清空；422；404；空列表 | ✅ 2026-12-02 |
+| CL6 | `tests/api/test_collections_write.py` | 重排两个用户文件夹；只传一个 | 顺序为 稍后阅读、乙、甲；422 | ✅ 2026-12-02 |
 | A8 | `tests/api/test_articles_and_collections.py` | 文章在两个文件夹中 / 不在任何文件夹 / 不存在 | 返回两个 ID / 空列表 / 404 | ✅ 2026-12-02 |
 
 ### 7.4 手动验证（按 docs/DEVELOPMENT.md 第 3 节在开发库执行，2026-12-02 ✅）

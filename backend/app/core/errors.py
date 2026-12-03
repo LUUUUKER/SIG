@@ -9,6 +9,10 @@ core so services never depend on the api layer.
 包含 / Contents
 - AppError：所有业务错误的基类，带 HTTP 状态码与错误代码。/ base class with status and code.
 - NotFoundError：请求的对象不存在（404 / not_found）。/ requested object does not exist.
+- ConflictError：与已有数据冲突，如重名、url 重复（409 / conflict）。/ clashes with existing data.
+- ForbiddenError：不允许的操作，如删除系统文件夹（403 / forbidden）。/ operation not allowed.
+- InvalidInputError：格式正确但业务上不成立的输入（422 / validation_error），如引用了不存在的领域。
+  Well-formed input that breaks a business rule, e.g. referencing a missing domain.
 """
 
 
@@ -31,3 +35,24 @@ class NotFoundError(AppError):
 
     status_code = 404
     code = "not_found"
+
+
+class ConflictError(AppError):
+    """与已有数据冲突 / Conflicts with existing data."""
+
+    status_code = 409
+    code = "conflict"
+
+
+class ForbiddenError(AppError):
+    """不允许的操作 / Operation not allowed."""
+
+    status_code = 403
+    code = "forbidden"
+
+
+class InvalidInputError(AppError):
+    """业务上不成立的输入 / Input that breaks a business rule."""
+
+    status_code = 422
+    code = "validation_error"

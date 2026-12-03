@@ -13,7 +13,7 @@ uvicorn starts `app.main:app`.
 
 from fastapi import FastAPI
 
-from app.api import articles, collections, domains, feed, health
+from app.api import articles, collections, domains, feed, health, sources
 from app.api.errors import register_error_handlers
 
 
@@ -28,11 +28,11 @@ def create_app() -> FastAPI:
     步骤 / Steps
     1. 新建 FastAPI 实例（自动文档在 /docs）。/ New FastAPI instance (docs at /docs).
     2. 注册统一错误处理。/ Register unified error handlers.
-    3. 注册路由：健康检查、领域、信息流、文章、收藏夹。/ Register routers.
+    3. 注册路由：健康检查、领域、信息源、信息流、文章、收藏夹。/ Register routers.
     """
-    application = FastAPI(title="SIG API", version="0.2.0")  # 步骤 1 / Step 1
+    application = FastAPI(title="SIG API", version="0.3.0")  # 步骤 1 / Step 1
     register_error_handlers(application)  # 步骤 2 / Step 2
-    for router_module in (health, domains, feed, articles, collections):  # 步骤 3 / Step 3
+    for router_module in (health, domains, sources, feed, articles, collections):  # 步骤 3 / Step 3
         application.include_router(router_module.router)
     return application
 
