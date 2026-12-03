@@ -2,7 +2,7 @@
 
 > 维护规则：开发命令、端口、启动方式有任何变化，都要同步更新本文件。
 >
-> 最近更新：2026-12-03 · 阶段 2d-2：`pnpm dev` 改连真实后端（需先启动后端）；演示数据模式与集成测试命令；e2e 端口 5175 / 5174 / 8002。
+> 最近更新：2026-12-03 · 阶段 3a：新增迁移 `0002`（拉代码后跑 `alembic upgrade head`）、大模型配置（`.env` 中的 `OPENAI_*`，可不填）与月度用量命令。此前 · 阶段 2d-2：`pnpm dev` 改连真实后端（需先启动后端）；演示数据模式与集成测试命令；e2e 端口 5175 / 5174 / 8002。
 
 ## 1. 概览
 
@@ -26,6 +26,8 @@ brew install uv pnpm node
 
 # 2. 本地环境变量（只需一次；.env 不进 git）
 cp .env.example .env
+#    可选（阶段 3 起）：在 OpenAI 后台自行创建 API key，填入 .env 的 OPENAI_API_KEY，并按当时定价选 OPENAI_MODEL。
+#    不填也能开发：sig 对话保持演示回复；自动化测试从不联网。
 
 # 3. 安装依赖
 cd backend && uv sync && cd ..
@@ -42,7 +44,7 @@ open -a Docker
 docker compose up -d db
 docker compose ps                     # db 显示 healthy 即可
 
-# 3. 把数据库表结构升级到最新（拉了新代码后尤其要跑）
+# 3. 把数据库表结构升级到最新（拉了新代码后尤其要跑；3a 起最新为 0002）
 cd backend && uv run alembic upgrade head
 
 # 4. 写入 / 补齐演示数据（重复执行不会产生重复数据）
@@ -88,6 +90,9 @@ cd backend && uv run alembic revision --autogenerate -m "描述这次改动"
 cd backend && uv run alembic current
 cd backend && uv run alembic downgrade -1
 cd backend && uv run alembic downgrade base
+
+# 查看某月大模型用量（UTC；不写 --month 为本月）：调用次数、失败次数、输入 / 输出 token
+cd backend && uv run python -m app.scripts.llm_usage --month 2026-12
 
 # 彻底清空开发库重来（会删除全部开发数据！）
 docker compose down -v && docker compose up -d db

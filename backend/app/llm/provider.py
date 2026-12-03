@@ -1,0 +1,91 @@
+"""
+概览 / Overview
+---------------
+大模型调用的统一接口与数据结构（阶段 3a）。业务代码只通过 LLMProvider.complete 调用模型，换供应商时只需新增实现。
+所有失败都转换成 LLMError（带 kind），错误说明是给用户看的中文，不包含密钥或供应商的原始报错。
+The single LLM contract and its data types. Business code calls models only through
+LLMProvider.complete, so switching vendors means adding an implementation. Every failure becomes an
+LLMError with a kind; its message is user-facing Chinese and never contains keys or raw vendor errors.
+
+包含 / Contents
+- LLMRole、LLMMessage：一条消息（system / user / assistant）。/ one message.
+- LLMRequest：一次调用的用途、消息与最大输出 token 数。/ purpose, messages and output cap.
+- LLMResult：回复文本、实际模型名、输入 / 输出 token 数、是否因长度上限被截断。/ the reply and usage.
+- LLMErrorKind、LLMError：失败类型与异常。/ failure kinds and the exception.
+- LLMProvider（Protocol）：name、model、complete(request)。/ the contract.
+"""
+
+from dataclasses import dataclass, field
+from typing import Literal, Protocol
+
+LLMRole = Literal["system", "user", "assistant"]
+LLMErrorKind = Literal["not_configured", "timeout", "rate_limited", "auth", "upstream"]
+
+
+@dataclass(frozen=True)
+class LLMMessage:
+    """一条消息 / One message."""
+
+    role: LLMRole
+    content: str
+
+
+@dataclass(frozen=True)
+class LLMRequest:
+    """
+    一次调用 / One call.
+
+    字段 / Fields
+    - purpose：用途标签，写进用量记录，例如 chat、analysis。/ usage label, e.g. chat.
+    - messages：按顺序的消息；system 消息作为指令。/ ordered messages; system ones are instructions.
+    - max_output_tokens：本次最多输出多少 token；None 用实现的默认值。/ output cap; None = default.
+    """
+
+    purpose: str
+    messages: list[LLMMessage] = field(default_factory=list)
+    max_output_tokens: int | None = None
+
+
+@dataclass(frozen=True)
+class LLMResult:
+    """
+    调用结果 / Call result.
+
+    字段 / Fields
+    - text：回复文本（非空）。/ reply text (non-empty).
+    - model：供应商返回的实际模型名。/ the model the vendor reports.
+    - input_tokens、output_tokens：用量；供应商没返回时为 0。/ usage, 0 when missing.
+    - truncated：是否因为输出上限被截断。/ cut off by the output cap.
+    """
+
+    text: str
+    model: str
+    input_tokens: int
+    output_tokens: int
+    truncated: bool = False
+
+
+class LLMError(Exception):
+    """
+    模型调用失败 / LLM call failed.
+    属性 / Attributes: kind —— 失败类型；message —— 给用户看的说明。/ failure kind and user-facing text.
+    """
+
+    def __init__(self, kind: LLMErrorKind, message: str) -> None:
+        super().__init__(message)
+        self.kind: LLMErrorKind = kind
+        self.message = message
+
+
+class LLMProvider(Protocol):
+    """
+    模型供应商接口 / LLM provider contract.
+    属性 / Attributes: name —— 供应商名（如 openai）；model —— 配置的模型名。/ vendor and configured model.
+    """
+
+    name: str
+    model: str
+
+    def complete(self, request: LLMRequest) -> LLMResult:
+        """发送请求并返回结果；失败抛 LLMError。/ Send the request; raise LLMError on failure."""
+        ...

@@ -2,7 +2,7 @@
 
 > 维护规则：后端任何文件的新增、删除、改名，以及接口、调用链、数据表、测试的变化，都要**在同一次改动里**更新本文件。状态列如实标注：✅ 已实现 ／ 📝 计划中。测试状态标注：⬜ 未运行 ／ ✅ 通过 ／ ❌ 失败。
 >
-> 最近更新：2026-12-02 · 阶段 0 完成；阶段 2a 完成（表结构、迁移、演示数据；23 项测试通过）；阶段 2b 完成（读取类接口，37 项测试通过）；阶段 2c-1 完成（增删改查，52 项测试通过）；阶段 2c-2 完成（后台更新、活动搜索、演示对话；共 63 项测试通过）。2026-12-03 · 阶段 2d-2：新增集成 e2e 后端入口 `app.scripts.e2e_backend` 与共用的数据库管理工具 `app/db/admin.py`（PE1–PE2 通过，共 66 项测试通过；conftest 改用共用函数后原有数据库测试全部通过）。开发命令见 [../docs/DEVELOPMENT.md](../docs/DEVELOPMENT.md)。
+> 最近更新：2026-12-02 · 阶段 0 完成；阶段 2a 完成（表结构、迁移、演示数据；23 项测试通过）；阶段 2b 完成（读取类接口，37 项测试通过）；阶段 2c-1 完成（增删改查，52 项测试通过）；阶段 2c-2 完成（后台更新、活动搜索、演示对话；共 63 项测试通过）。2026-12-03 · 阶段 2d-2：新增集成 e2e 后端入口 `app.scripts.e2e_backend` 与共用的数据库管理工具 `app/db/admin.py`（PE1–PE2 通过，共 66 项测试通过；conftest 改用共用函数后原有数据库测试全部通过）。2026-12-03 · 阶段 3a 完成（78 项测试通过）：大模型适配层 `app/llm/`（`LLMProvider` 接口、OpenAI 实现、测试用假实现、按配置创建）、`llm_calls` 用量表（迁移 `0002`）、`call_llm` 带用量记录的调用入口与月度用量脚本；此阶段还没有任何接口调用模型（3b 接入对话）。开发命令见 [../docs/DEVELOPMENT.md](../docs/DEVELOPMENT.md)。
 
 ## 1. 概览
 
@@ -17,6 +17,7 @@
 | 迁移 | Alembic 1.20（`alembic/versions/`） |
 | 配置 | pydantic-settings：环境变量优先，其次仓库根目录 `.env` |
 | 定时任务 | APScheduler（阶段 4 引入） |
+| 大模型 | 官方 `openai` Python SDK（Responses API），经 `app/llm/` 适配层调用；key 与模型名只在后端 `.env`（3a） |
 | 测试 | pytest + httpx（FastAPI TestClient）；数据库测试用独立库 `sig_test` |
 
 运行方式：开发时后端**直接在本机**运行（`uv run uvicorn app.main:app --reload --port 8001`；8000 常被本机其他项目占用），只有数据库在 Docker 中。阶段 0 的后端 Dockerfile 与 compose 中的 backend 服务已删除，阶段 6 部署时按目标平台重新编写。
@@ -32,19 +33,20 @@ backend/
 ├─ alembic/
 │  ├─ env.py                  选择数据库（显式传入 > app 配置）与模型元数据
 │  ├─ script.py.mako          新迁移文件模板
-│  └─ versions/0001_core_tables.py   阶段 2a 的 10 张表
+│  └─ versions/                0001_core_tables.py（阶段 2a 的 10 张表）、0002_llm_calls.py（3a 用量表）
 ├─ app/
 │  ├─ main.py                 应用入口
 │  ├─ core/                   config.py 配置、clock.py 当前时间、errors.py 业务错误
 │  ├─ db/session.py           Engine、Session 工厂、数据库检查
 │  ├─ api/                    路由：deps、errors、health、domains、sources、feed、articles、collections、refresh、events、chat
 │  ├─ schemas/                Pydantic 接口模型（camelCase 输出）
-│  ├─ services/               业务逻辑：common、freshness、headlines、feed、articles、domains、sources、collections、refresh、events、chat
+│  ├─ services/               业务逻辑：common、freshness、headlines、feed、articles、domains、sources、collections、refresh、events、chat、llm_usage（3a）
 │  ├─ repositories/           查询：domains、sources、articles、analyses、collections、refresh_runs
 │  ├─ models/                 ORM 模型（每个文件一组表）
+│  ├─ llm/                    大模型适配层（3a）：provider 接口与数据结构、openai_provider、fake_provider、factory
 │  ├─ demo/                   演示内容（纯数据）、幂等种子写入、演示采集器
 │  ├─ db/admin.py             建库 / 重建一次性库 / Alembic 配置（测试与 e2e 共用）
-│  └─ scripts/                命令行：seed_demo（写入演示数据）、e2e_backend（重建 sig_e2e 并启动后端）
+│  └─ scripts/                命令行：seed_demo（写入演示数据）、e2e_backend（重建 sig_e2e 并启动后端）、llm_usage（月度用量，3a）
 └─ tests/
    ├─ conftest.py             测试库夹具（sig_test，事务回滚）
    ├─ test_health.py          B1、B2
@@ -55,6 +57,7 @@ backend/
    ├─ test_headlines.py       HL1–HL4
    ├─ test_schemas.py         SC1
    ├─ test_e2e_backend.py     PE1、PE2
+   ├─ test_llm_providers.py   LP1–LP3、CF1（3a，不联网）
    ├─ api/                    接口测试（conftest：演示数据 + 固定时间 + 依赖覆盖）
    │  ├─ test_domains_and_feed.py           A1–A4
    │  ├─ test_articles_and_collections.py   A5–A8
@@ -68,7 +71,8 @@ backend/
       ├─ test_database_env.py I1、I2
       ├─ test_migrations.py   M1–M3
       ├─ test_constraints.py  DB1–DB8
-      └─ test_seed.py         SD1–SD4
+      ├─ test_seed.py         SD1–SD4
+      └─ test_llm_usage.py    LU1–LU3（3a）
 ```
 
 分层：`api/`（路由）→ `services/`（业务）→ `repositories/`（查询）→ `models/`（表），只能沿箭头方向依赖；`schemas/` 供 api 使用，`core/` 可被任何层使用。业务错误定义在 `core/errors.py`，因此 services 不依赖 api。
@@ -78,7 +82,7 @@ backend/
 | 文件 | 状态 | 主要函数 / 对象 | 职责 |
 |---|---|---|---|
 | `app/main.py` | ✅ | `create_app()`、`lifespan()`、`recover_on_startup()`、`app` | 创建 FastAPI 实例（创建时不连数据库）；lifespan 在启动时把遗留的 running 更新标为失败，数据库不可用时只记日志、不阻止启动 |
-| `app/core/config.py` | ✅ | `Settings`、`get_settings()`、`REPO_ROOT_ENV_FILE` | 读 `DATABASE_URL`（必填）、`TEST_DATABASE_URL`（可选）、`E2E_DATABASE_URL`（可选，2d-2）、`DB_CONNECT_TIMEOUT_SECONDS`（默认 3）、`DEMO_REFRESH_DELAY_SECONDS`（默认 2）；环境变量优先，其次仓库根目录 `.env`；缺必填项立即报错 |
+| `app/core/config.py` | ✅ | `Settings`、`get_settings()`、`REPO_ROOT_ENV_FILE` | 读 `DATABASE_URL`（必填）、`TEST_DATABASE_URL`（可选）、`E2E_DATABASE_URL`（可选，2d-2）、`DB_CONNECT_TIMEOUT_SECONDS`（默认 3）、`DEMO_REFRESH_DELAY_SECONDS`（默认 2）；3a 起：`OPENAI_API_KEY`（`SecretStr`，打印配置时不显示）、`OPENAI_MODEL`（无默认，用户按当时定价自选）、`LLM_TIMEOUT_SECONDS`（默认 30）、`LLM_MAX_OUTPUT_TOKENS`（默认 800）；环境变量优先，其次仓库根目录 `.env`；缺必填项立即报错 |
 | `app/db/session.py` | ✅ | `make_engine()`、`get_engine()`、`check_db()`、`make_session_factory()` | Engine（带连接超时、全进程共用）；`check_db` 执行 `SELECT 1` 不抛异常；Session 工厂 `expire_on_commit=False` |
 | `app/db/admin.py` | ✅ | `alembic_config(url)`、`ensure_database(url)`、`recreate_database(url)`、`BACKEND_DIR`、`DISPOSABLE_DATABASE_SUFFIXES` | 2d-2 从 `tests/conftest.py` 移出，测试与 e2e 共用：指向某库的 Alembic 配置；库不存在则创建（返回是否新建）；整库重建一次性库——库名不以 `_test` / `_e2e` 结尾时在连接前就拒绝，防止误删开发库 |
 | `app/api/health.py` | ✅ | `HealthResponse`、`get_db_checker()`、`health()` | `GET /api/health`，数据库检查经 `Depends` 注入 |
@@ -108,7 +112,15 @@ backend/
 | `app/services/articles.py` | ✅ | `get_article()`、`get_or_create_analysis()`、`AnalysisGenerator`、`DemoAnalysisGenerator`、`get_analysis_generator()` | 文章读取；分析懒生成并缓存（生成器可替换，阶段 3 换 LLM） |
 | `app/services/refresh.py` | ✅ | `Collector`、`SessionScope`、`get_collector()`、`get_session_scope()`、`start_refresh()`、`run_refresh()`、`get_refresh_run()`、`recover_interrupted_runs()`、`INTERRUPTED_MESSAGE` | 发起（已有 running 则返回它；并发时唯一约束兜底）；后台用自己的会话执行采集器，成功写 succeeded / 完成时间 / 新增数，失败先回滚再写 failed 与原因；启动修复 |
 | `app/services/events.py` | ✅ | `search_events()` | 返回 `not_connected`（阶段 5 接入真实来源），不伪造活动 |
-| `app/services/chat.py` | ✅ | `ChatResponder`、`DemoChatResponder`、`get_chat_responder()` | 演示回复（与前端 mockApi 文案一致，标注未连接模型）；阶段 3 换成 LLM |
+| `app/services/chat.py` | ✅ | `ChatResponder`、`DemoChatResponder`、`get_chat_responder()` | 演示回复（与前端 mockApi 文案一致，标注未连接模型）；阶段 3b 换成 LLM |
+| `app/llm/provider.py` | ✅ 3a | `LLMMessage`、`LLMRequest(purpose, messages, max_output_tokens)`、`LLMResult(text, model, input_tokens, output_tokens, truncated)`、`LLMError(kind, message)`、`LLMProvider`（Protocol：`name`、`model`、`complete()`）、`LLMRole`、`LLMErrorKind` | 与具体厂商无关的接口；业务只依赖它。失败类型：`not_configured / timeout / rate_limited / auth / upstream` |
+| `app/llm/openai_provider.py` | ✅ 3a | `OpenAIProvider`、`to_llm_error()`、`split_messages()`、`ERROR_MESSAGES` | 调用 `client.responses.create`：system 消息合并为 `instructions`，其余为 `input`；读 `output_text`（去空白，空则 upstream 错误）、实际模型名、token 数、`status=incomplete` → 截断；SDK 内置重试 2 次；SDK 异常转成 `LLMError`（中文说明，`from None` 不带原异常，避免泄露 key）；`repr` 不含 key；client 可注入（测试用） |
+| `app/llm/fake_provider.py` | ✅ 3a | `FakeLLMProvider(replies, error, model, input_tokens, output_tokens)` | 测试用假实现：按顺序回复（用完重复最后一条）、记录收到的请求、可预设错误 |
+| `app/llm/factory.py` | ✅ 3a | `build_llm_provider(settings)`、`get_llm_provider()`（缓存） | key 与模型名（去空白后）都有才返回 `OpenAIProvider`，否则 None（调用方据此保留演示回复） |
+| `app/models/llm_call.py` | ✅ 3a | `LLMCall`、`LLM_CALL_STATUSES` | 每次模型调用一行（见第 4 节） |
+| `alembic/versions/0002_llm_calls.py` | ✅ 3a | `upgrade()`、`downgrade()` | 建 / 删 `llm_calls` 表、约束与 `created_at` 索引 |
+| `app/services/llm_usage.py` | ✅ 3a | `call_llm(session, provider, request)`、`record_call()`、`UsageRow`、`parse_month()`、`month_bounds()`、`usage_summary(session, month_start)` | 业务一律经 `call_llm` 调模型：成功写 ok（实际模型名、token、耗时），失败写 failed（失败类型、配置的模型名）后重新抛出；每次都立即提交，失败记录也保留。月度汇总按（用途、供应商、模型）分组 |
+| `app/scripts/llm_usage.py` | ✅ 3a | `format_usage(month_start, rows)`、`main(argv)`、`HEADER` | `uv run python -m app.scripts.llm_usage [--month YYYY-MM]`：打印该月（UTC）调用 / 失败 / 输入输出 token 表与合计；不内置价格（费用 = token × 当时定价） |
 | `app/demo/collector.py` | ✅ | `DemoCollector(delay_seconds, sleep)` | 演示采集器：每次新增 3 条（ID 带随机标记，首次收录 = 现在），领域已归档则跳过；模拟耗时 |
 | `app/schemas/refresh.py` · `events.py` · `chat.py` | ✅ | `RefreshRunCreate / Out`、`EventQueryIn`（地点 1–128、范围 1–500 整数、预算 ≥0 或 null、结束不早于开始）、`EventSearchOut`、`ContextRefIn`、`ChatRequestIn`（文本 1–4000）、`ChatReplyOut` | 2c-2 的接口模型 |
 | `app/services/common.py` | ✅ | `commit_or_conflict()`、`apply_order()`、`SORT_ORDER_STEP` | 提交时把并发下漏网的唯一约束冲突转成 409；批量重排校验"恰好全部且不重复"后写 10、20、30… |
@@ -117,7 +129,7 @@ backend/
 | `app/services/collections.py` | ✅ | 读取：`list_collections()`、`list_items()`、`collection_ids_for_article()`、`get_collection()`；写：`create_collection()`、`update_collection()`、`delete_collection()`、`reorder_collections()`、`save_item()`、`update_note()`、`remove_item()`、`set_article_collections()` | 系统文件夹不能改名、不能删（403），可改说明；收藏与取消幂等（重复收藏保留原加入时间）；一次性设定保留已在文件夹的备注与时间 |
 | `app/repositories/*.py` | ✅ | `domains.list_active / list_all / get / list_by_ids / slug_exists / active_name_taken / max_sort_order / remove_tags`、`sources.list_all / get / url_taken`、`collections.name_taken / max_sort_order / list_non_system / list_by_ids / get_item / delete_item / items_for_article`、`articles.list_feed_candidates / get / with_relations`、`analyses.get / insert_if_absent`、`collections.list_with_item_counts / get / list_items / collection_ids_for_article`、`refresh_runs.latest_succeeded_finished_at / get / get_running` | 只写查询；文章一律预加载领域、聚类、原文链接（避免 N+1）；分析写入用 ON CONFLICT DO NOTHING |
 
-## 4. 数据表（阶段 2a，迁移 `0001`）
+## 4. 数据表（阶段 2a 迁移 `0001`；3a 迁移 `0002`）
 
 | 表 | 字段 | 约束与删除规则 |
 |---|---|---|
@@ -131,6 +143,8 @@ backend/
 | `collections` | `id`、`name`、`description`、`is_system`、`sort_order`、`created_at`、`updated_at` | `name` 唯一；最多一个系统文件夹（`uq_collections_single_system`），即"稍后阅读" |
 | `collection_items` | `collection_id`、`article_id`、`added_at`、`note` | 复合主键；随文件夹 CASCADE；**被收藏的文章不可删除**（RESTRICT）。ORM 上有只读的 `article` 关系（2b 加入，不改表结构） |
 | `refresh_runs` | `id`、`status`、`triggered_by`、`started_at`、`finished_at`、`new_article_count`、`error_message` | `status ∈ {running, succeeded, failed}`；`triggered_by ∈ {auto, manual}`；同时最多一条 running（`uq_refresh_runs_single_running`） |
+
+| `llm_calls`（3a） | `id`、`created_at`、`purpose`（chat / analysis…）、`provider`、`model`、`status`、`input_tokens`、`output_tokens`、`latency_ms`、`error_kind` | `status ∈ {ok, failed}`；三个计数 ≥ 0；索引 `ix_llm_calls_created_at`（按月统计）；不存对话内容 |
 
 内容类型在库中与接口中都用英文代码（news / curated / people），中文显示名由前端映射（2b 确认）。
 
@@ -185,6 +199,8 @@ backend/
 10. **后台更新**：`POST /api/refresh-runs` → `start_refresh`（已有 running → 200 返回；否则插入并提交，并发冲突时回滚并返回已有的）→ 新建则 `background_tasks.add_task(run_refresh, run_id, session_scope, collector, clock)` → 202 → 响应发出后：`run_refresh` 用 `session_scope()` 开会话 → `collector.collect(session, clock())`（演示采集器写 3 条）→ 成功：succeeded + 完成时间 + 新增数 → 提交；异常：回滚 → failed + 原因 → 提交。之后 `GET /api/feed` 的 `lastRunAt` 即为完成时间。
 11. **启动修复**：uvicorn 启动 → `lifespan` → `recover_on_startup()` → `recover_interrupted_runs(session, now)`：所有 running → failed（原因"服务重启中断，请重新发起更新"）。BackgroundTasks 只存在于进程内存，进程退出会丢失任务，所以需要这一步。
 12. **数据库测试**：会话开始 `test_database_url` 夹具 → `resolve_test_database_url()`（`TEST_DATABASE_URL` 或把库名换成 `sig_test`）→ `ensure_test_database()`（连不上时提示先启动数据库并失败）→ Alembic 迁移到 head；每个测试 `db_session` 在外层事务中以保存点方式运行，结束回滚。
+13. **模型调用（3a，3b 起由对话使用）**：业务代码 → `get_llm_provider()`（未配置 key 或模型名 → None，调用方回到演示回复）→ `call_llm(session, provider, LLMRequest(purpose, messages))` → `OpenAIProvider.complete`：`split_messages` → `client.responses.create(model, instructions, input, max_output_tokens)` → 成功：组装 `LLMResult` → `record_call(status=ok)` 并提交 → 返回；SDK 异常：`to_llm_error` → `record_call(status=failed, error_kind)` 并提交 → 抛出 `LLMError`。
+14. **月度用量**：`uv run python -m app.scripts.llm_usage --month 2026-12` → `parse_month` → `usage_summary`（`month_bounds` 求 UTC 起止，按用途、供应商、模型分组）→ `format_usage` → 打印。
 
 ## 7. 测试清单
 
@@ -207,6 +223,10 @@ backend/
 | SC1 | `tests/test_schemas.py` | `DomainRef`、`FeedOut` 输出 | camelCase；可从普通对象读取属性 | ✅ 2026-12-02 |
 | PE1 | `tests/test_e2e_backend.py` | 未设 / 设置 `E2E_DATABASE_URL` | 默认同服务器的 `sig_e2e`（主机、端口不变）；设置了就用它 | ✅ 2026-12-03 |
 | PE2 | `tests/test_e2e_backend.py` | `recreate_database` 传入库名 `sig`（端口 1 不可连） | 抛 `ValueError`（连接前就拒绝） | ✅ 2026-12-03 |
+| LP1 | `tests/test_llm_providers.py` | `FakeLLMProvider(replies=[一, 二])` 调 3 次；预设 timeout 错误 | 一、二、二，请求全部记录；抛 timeout | ✅ 2026-12-03 |
+| LP2 | `tests/test_llm_providers.py` | `OpenAIProvider` + 假 client：两条 system + 三条对话；只有一条 user 且请求带上限 100、响应 incomplete 且无 usage / model；空白文本 | 参数为 model、合并的 instructions、3 条 input、上限 800；文本去空白、实际模型名、token 120/30；无 instructions、上限 100、模型回退为配置值、token 0、截断；upstream 错误 | ✅ 2026-12-03 |
+| LP3 | `tests/test_llm_providers.py` | SDK 抛超时 / 429 / 401 / 403 / 连接失败 / 500（部分异常文本含 key） | timeout / rate_limited / auth / auth / upstream / upstream；说明为 `ERROR_MESSAGES` 中文且不含 key；不带原异常链 | ✅ 2026-12-03 |
+| CF1 | `tests/test_llm_providers.py` | 无 key / 只有 key / 空白 key / 空白模型名 / 都有（模型名带空格） | 前四种 None；最后为 `OpenAIProvider`、模型名去空白、超时 30、上限 800；`repr` 与 `str` 都不含 key | ✅ 2026-12-03 |
 | DC1 | `tests/test_demo_content.py` | `build_demo_articles(now)` | 17 篇、覆盖 7 个领域、ID 不重复；新闻与名人动态仅 1 条超出 24h（`news-github-stale`）；都链接到演示信息源；聚类 ID 固定可复现；无时区的时间抛 `ValueError` | ✅ 2026-12-02 |
 
 ### 7.2 需要数据库（`sig_test`）
@@ -215,9 +235,9 @@ backend/
 |---|---|---|---|---|
 | I1 | `tests/db/test_database_env.py` | 测试库在运行 | `check_db` 为 True | ✅ 2026-12-02 |
 | I2 | `tests/db/test_database_env.py` | `CREATE EXTENSION IF NOT EXISTS vector`（随事务回滚） | 能查到 `vector` 扩展 | ✅ 2026-12-02 |
-| M1 | `tests/db/test_migrations.py` | 迁移到 head | 10 张表都存在 | ✅ 2026-12-02 |
-| M2 | `tests/db/test_migrations.py` | `downgrade base` 后再 `upgrade head` | 两步都成功；中间 10 张表全部不存在 | ✅ 2026-12-02 |
-| M3 | `tests/db/test_migrations.py` | autogenerate 对比模型与数据库 | 差异为空 | ✅ 2026-12-02 |
+| M1 | `tests/db/test_migrations.py` | 迁移到 head | 11 张表都存在（3a 加 `llm_calls`） | ✅ 2026-12-03 |
+| M2 | `tests/db/test_migrations.py` | `downgrade base` 后再 `upgrade head` | 两步都成功（含 `0002` 的升降）；中间 11 张表全部不存在 | ✅ 2026-12-03 |
+| M3 | `tests/db/test_migrations.py` | autogenerate 对比模型与数据库 | 差异为空（含 `llm_calls`） | ✅ 2026-12-03 |
 | DB1 | `tests/db/test_constraints.py` | 领域重复 slug / 未归档重名 / 归档后同名 | 前两者被拒；归档后可建同名 | ✅ 2026-12-02 |
 | DB2 | `tests/db/test_constraints.py` | 信息源重复 url / 非法 kind | 都被拒 | ✅ 2026-12-02 |
 | DB3 | `tests/db/test_constraints.py` | 删除有标签、被原文链接引用的信息源 | 标签删除；链接保留且 `source_id` 为空 | ✅ 2026-12-02 |
@@ -229,6 +249,9 @@ backend/
 | SD1 | `tests/db/test_seed.py` | 空库写入 | 7 个领域顺序与 slug 正确；"稍后阅读"系统文件夹；8 个信息源各带 1 个领域标签；17 篇演示文章、17 个聚类、17 条原文链接且都关联信息源；摘要计数正确 | ✅ 2026-12-02 |
 | SD2 | `tests/db/test_seed.py` | 连续写入两次 | 行数不变，第二次计数全为 0 | ✅ 2026-12-02 |
 | SD3 | `tests/db/test_seed.py` | 收藏 1 篇后两天后 `reset` | 已收藏的时间不变；其余刷新（16 篇）；总数不变 | ✅ 2026-12-02 |
+| LU1 | `tests/db/test_llm_usage.py` | `call_llm` + 假模型成功 | 返回结果；1 行 ok：chat / fake / 实际模型名 / token 12、7 / 耗时 ≥ 0 / 无失败类型 | ✅ 2026-12-03 |
+| LU2 | `tests/db/test_llm_usage.py` | `call_llm` + 假模型抛 rate_limited | 重新抛出；1 行 failed：rate_limited、配置的模型名、token 0 | ✅ 2026-12-03 |
+| LU3 | `tests/db/test_llm_usage.py` | 12 月 4 条（含 1 条失败、两种用途）+ 11 月末与 1 月初各 1 条；`parse_month`、`month_bounds`、`format_usage` | 只统计 12 月，analysis 在前、chat 为 3 次 1 失败 150/30；10 月为空；`2026/12` → ValueError；12 月止于 2027-01-01；表头、首行与合计 4/1/450/110；空月说明 | ✅ 2026-12-03 |
 | SD4 | `tests/db/test_seed.py` | 自建领域 / 信息源 / 文件夹 + 归档默认领域"影视"后再 seed 与 reset | 全部保留；归档状态不变；不新增重复领域 | ✅ 2026-12-02 |
 
 ### 7.3 接口测试（需要数据库）
@@ -278,6 +301,7 @@ backend/
 | `seed_demo` 第一次 / 第二次 / `--reset` | 领域 +7、系统文件夹新建、信息源 +8、文章新增 17 → 全部 0 → 刷新 17 |
 | `uvicorn --port 8001` + `curl /api/health` | 200 `{"status":"ok","database":"ok"}` |
 | 2c-2：真实进程中 `POST /api/refresh-runs` → 立即再发一次 → 3 秒后查询；`/api/chat`；`/api/events/search` | 202 running → 第二次 200（同一条仍在跑）→ succeeded、新增 3；信息流 `lastRunAt` 同步更新、文章 16 → 19；演示回复正常；not_connected；启动日志无错误 |
+| 3a：`alembic upgrade head`；`llm_usage`；`llm_usage --month 2026/12`（2026-12-03） | `0001 -> 0002`；"2026-12 还没有模型调用记录"；格式错误目前直接抛 `ValueError` 堆栈（可读性待改进） |
 | 2b：`curl` 开发库上的 `/api/domains`、`/api/feed`、`/analysis`、不存在的文章、`/api/collections` | 7 个领域；16 篇文章、7 条头版、`lastRunAt` 为 null；分析 generator=demo；统一格式 404；只有"稍后阅读"系统文件夹 |
 
 ### 7.5 已知提示
@@ -293,8 +317,9 @@ backend/
 | 数据 | Docker 数据卷 `sig_pgdata`（不在项目文件夹；`docker compose down -v` 会删除） |
 | 账号 | 根目录 `.env`（不进 git）；模板 `.env.example` |
 | 开发库 / 测试库 / e2e 库 | `sig` / `sig_test`（测试自动创建并迁移）/ `sig_e2e`（每次 `pnpm test:integration` 整库重建，2d-2） |
-| 表结构 | Alembic 管理，当前版本 `0001` |
+| 表结构 | Alembic 管理，当前版本 `0002`（3a） |
+| 大模型 | 根目录 `.env` 的 `OPENAI_API_KEY`、`OPENAI_MODEL`（由用户在 OpenAI 后台自行创建与选择；不进 git、不发给前端）；未配置时对话保持演示回复。自动化测试一律用假实现，不联网 |
 
 ## 9. 总结
 
-阶段 2a 打好数据地基：领域与信息源可由用户管理，文章只属于一个主领域，收藏永久保留，更新记录同一时间只有一条在跑——这些规则由数据库约束直接保证。演示数据可重复写入，为 2b 的读取接口提供真实的数据库数据。
+阶段 2a 打好数据地基：领域与信息源可由用户管理，文章只属于一个主领域，收藏永久保留，更新记录同一时间只有一条在跑——这些规则由数据库约束直接保证。演示数据可重复写入，为 2b 的读取接口提供真实的数据库数据。阶段 3a 加上大模型地基：业务只依赖 `LLMProvider` 接口，换厂商只需新增一个实现；每次调用（含失败）都记入 `llm_calls`，上线前可按月统计 token 并比价。

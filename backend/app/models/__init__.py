@@ -12,6 +12,7 @@ from app.models.article import Article, ArticleAnalysis, ArticleSource, EventClu
 from app.models.base import Base
 from app.models.collection import Collection, CollectionItem
 from app.models.domain import Domain
+from app.models.llm_call import LLMCall
 from app.models.refresh_run import RefreshRun
 from app.models.source import Source, source_domains
 
@@ -24,6 +25,7 @@ __all__ = [
     "CollectionItem",
     "Domain",
     "EventCluster",
+    "LLMCall",
     "RefreshRun",
     "Source",
     "source_domains",

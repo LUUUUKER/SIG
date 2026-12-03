@@ -55,6 +55,7 @@ SIG 是个人使用的 AI 新闻与活动阅读空间，助手名为 sig。设�
 docker compose up -d db                                   # 只启动数据库（端口 5433）
 cd backend && uv run alembic upgrade head                 # 升级表结构
 cd backend && uv run python -m app.scripts.seed_demo      # 写入演示数据（--reset 刷新时间）
+cd backend && uv run python -m app.scripts.llm_usage      # 大模型月度用量（--month YYYY-MM）
 cd backend && uv run uvicorn app.main:app --reload --port 8001   # 后端 :8001
 cd backend && uv run pytest                               # 后端测试（需要 db 在运行）
 cd frontend && pnpm dev | pnpm test | pnpm test:e2e | pnpm test:integration   # 前端（dev 连后端；integration 需 db）

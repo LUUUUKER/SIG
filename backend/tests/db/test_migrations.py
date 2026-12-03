@@ -5,7 +5,7 @@
 Migration tests M1–M3: all tables exist, upgrade/downgrade round-trips, and models match migrations.
 
 包含 / Contents
-- EXPECTED_TABLES：阶段 2a 的 10 张表。/ the ten phase-2a tables.
+- EXPECTED_TABLES：阶段 2a 的 10 张表 + 3a 的 llm_calls。/ the ten phase-2a tables plus llm_calls (3a).
 - test_upgrade_creates_all_tables (M1)
 - test_downgrade_then_upgrade_round_trip (M2)
 - test_models_match_migrations (M3)
@@ -31,6 +31,7 @@ EXPECTED_TABLES = {
     "collections",
     "collection_items",
     "refresh_runs",
+    "llm_calls",
 }
 
 
@@ -44,7 +45,7 @@ def _table_names(url: URL) -> set[str]:
 
 
 def test_upgrade_creates_all_tables(test_database_url: URL) -> None:
-    """M1：迁移到 head 后 10 张表都在。/ All ten tables exist at head."""
+    """M1：迁移到 head 后 11 张表都在。/ All eleven tables exist at head."""
     assert EXPECTED_TABLES <= _table_names(test_database_url)
 
 
