@@ -2,7 +2,7 @@
 
 > 维护规则：开发命令、端口、启动方式有任何变化，都要同步更新本文件。
 >
-> 最近更新：2026-12-02 · 阶段 2a（数据库表、迁移、演示数据）；后端端口改为 8001。
+> 最近更新：2026-12-03 · 阶段 2d-2：`pnpm dev` 改连真实后端（需先启动后端）；演示数据模式与集成测试命令；e2e 端口 5175 / 5174 / 8002。
 
 ## 1. 概览
 
@@ -10,10 +10,11 @@
 |---|---|---|
 | 数据库 | Docker：PostgreSQL 16 + pgvector | `localhost:5433`（避开本机 Homebrew PostgreSQL 占用的 5432） |
 | 后端 | 本机运行：`uv run uvicorn` | `http://127.0.0.1:8001`（接口文档 `/docs`；避开本机其他项目常用的 8000） |
-| 前端 | 本机运行：`pnpm dev` | `http://127.0.0.1:5173` |
+| 前端 | 本机运行：`pnpm dev` | `http://127.0.0.1:5173`（`/api` 代理到 8001） |
+| 测试专用 | Playwright 自动启动，跑完自动关闭 | 5175（演示数据 e2e）；5174 + 8002 + 库 `sig_e2e`（集成 e2e） |
 
 - 开发库的数据存在 Docker 数据卷 `sig_pgdata` 里，**不在项目文件夹中**；随时可以用种子脚本重建。
-- 前端目前仍使用演示数据（mockApi），阶段 2d 起才会连接后端。
+- `pnpm dev` 默认连接真实后端（`frontend/.env.development` 设置了 `VITE_SIG_API=http`），所以**先启动后端**。只想看演示数据、不开后端：`cd frontend && VITE_SIG_API=mock pnpm dev`。
 - 所有命令都从仓库根目录 `SIG/` 出发；需要进入子目录时写在命令里。
 
 ## 2. 第一次在这台电脑上准备环境
@@ -53,9 +54,10 @@ uv run python -m app.scripts.seed_demo --reset
 uv run uvicorn app.main:app --reload --port 8001
 #    检查：curl http://127.0.0.1:8001/api/health    → {"status":"ok","database":"ok"}
 
-# 6. 启动前端（再新开一个终端窗口）
+# 6. 启动前端（再新开一个终端窗口；数据来自第 5 步的后端）
 cd frontend && pnpm dev
 #    浏览器打开 http://127.0.0.1:5173
+#    不想开后端、只看演示数据：VITE_SIG_API=mock pnpm dev
 ```
 
 ## 4. 跑测试
@@ -68,7 +70,8 @@ cd backend && uv run pytest -k "SD or seed"     # 按名字筛选
 
 # 前端
 cd frontend && pnpm test                        # 单元 / 组件 / 页面测试
-cd frontend && pnpm test:e2e                    # 端到端（会自动启动开发服务器）
+cd frontend && pnpm test:e2e                    # 端到端·演示数据（自动在 5175 启动 mock 模式，不需要后端和 Docker）
+cd frontend && pnpm test:integration            # 集成·真实后端：需要 db 在运行；自动重建 sig_e2e、启动后端 8002 与前端 5174
 cd frontend && pnpm exec tsc -b && pnpm lint    # 类型检查与代码检查
 ```
 
@@ -116,9 +119,11 @@ git push
 | 后端测试提示"无法连接测试数据库" | 先 `docker compose up -d db` |
 | `relation "xxx" does not exist` | 表结构没升级：`cd backend && uv run alembic upgrade head` |
 | 信息流是空的 | 演示内容超过 24 小时：`uv run python -m app.scripts.seed_demo --reset` |
+| 页面显示"信息流加载失败"、"领域加载失败" | `pnpm dev` 连的是后端：确认第 5 步的后端在跑（`curl http://127.0.0.1:8001/api/health`）；或改用 `VITE_SIG_API=mock pnpm dev` |
+| `pnpm test:integration` 启动失败 | 先 `docker compose up -d db`；确认 8002、5174 没被占用（`lsof -nP -iTCP:8002`） |
 | 8001 或 5173 端口被占用 | `lsof -nP -iTCP:8001`（或 5173）找到进程；若是别的项目，关掉它或给 SIG 换端口（同时改 `frontend/vite.config.ts` 的代理） |
 | 健康检查返回奇怪的 404 | 访问的端口上跑的不是 SIG（例如别的项目占用 8000）；确认用的是 8001 |
 
 ## 9. 总结
 
-日常顺序：**打开 Docker → 启动数据库 → 升级表结构 → 写演示数据 → 启动后端 → 启动前端**。测试前确保数据库在运行；改了数据模型就生成迁移并人工检查。
+日常顺序：**打开 Docker → 启动数据库 → 升级表结构 → 写演示数据 → 启动后端 → 启动前端**（前端默认连后端；`VITE_SIG_API=mock` 可只看演示数据）。测试前确保数据库在运行；改了数据模型就生成迁移并人工检查。

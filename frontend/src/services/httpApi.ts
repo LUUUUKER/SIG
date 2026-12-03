@@ -1,0 +1,144 @@
+/**
+ * 概览 / Overview
+ * 真实后端的 SigApi 实现（2d-2）：把每个数据操作翻译成对 FastAPI 的 HTTP 请求，并把后端的统一错误体
+ * {"error": {code, message}} 翻译成 NotFoundError / ApiError。网址用相对路径 /api/...，开发时由 Vite 代理转给后端。
+ * SigApi backed by the real API: each operation becomes an HTTP request to FastAPI, and the unified error
+ * body {"error": {code, message}} becomes NotFoundError / ApiError. Relative /api/... URLs go through the
+ * Vite proxy during development.
+ *
+ * 包含 / Contents
+ * - HttpApiOptions：baseUrl（默认 ''）、fetchImpl（默认全局 fetch，测试可替换）、timeoutMs（默认 20 秒）。
+ * - createHttpApi(options)：返回 SigApi。/ returns a SigApi.
+ * - 内部 / Internal
+ *   - segment(id)：路径片段编码。/ encode a path segment.
+ *   - toApiError(response)：失败响应 → NotFoundError / ApiError。/ failed response → error.
+ *   - request(method, path, body?)：发请求、超时、错误翻译、解析 JSON（204 返回 undefined）。
+ */
+import type { SigApi } from './api'
+import { ApiError, NotFoundError } from './errors'
+import type {
+  Article,
+  ArticleAnalysis,
+  ChatReply,
+  Collection,
+  CollectionItem,
+  DomainInfo,
+  EventSearchResult,
+  Feed,
+  RefreshRun,
+} from './types'
+
+export const DEFAULT_TIMEOUT_MS = 20_000
+export const NETWORK_ERROR_MESSAGE = '无法连接服务器，请确认后端已启动'
+export const TIMEOUT_ERROR_MESSAGE = '请求超时，请重试'
+export const INVALID_RESPONSE_MESSAGE = '服务器返回了无法识别的数据'
+
+export interface HttpApiOptions {
+  /** 网址前缀，默认 ''（同源，走 Vite 代理）。/ URL prefix, '' by default (same origin via the proxy). */
+  baseUrl?: string
+  /** fetch 实现，测试注入假的 fetch。/ fetch implementation; tests inject a fake. */
+  fetchImpl?: typeof fetch
+  /** 单次请求最长等待毫秒数。/ Max milliseconds per request. */
+  timeoutMs?: number
+}
+
+type HttpMethod = 'GET' | 'POST' | 'PUT' | 'DELETE'
+
+/** 路径片段编码，防止 id 中的 / ? # 等改变网址结构 / Encode a path segment. */
+function segment(id: string): string {
+  return encodeURIComponent(id)
+}
+
+/**
+ * 失败响应转错误 / Turn a failed response into an error.
+ * 输入 / Input: response —— 状态码不是 2xx 的响应。/ a non-2xx response.
+ * 输出 / Output: 404 → NotFoundError，其余 → ApiError；都带 status 与后端 code。
+ * 步骤 / Steps
+ * 1. 尝试按统一错误体解析出 code 与 message；不是 JSON 或结构不对就用"请求失败（状态码）"。
+ *    Read code / message from the unified body; fall back to a generic message.
+ * 2. 按状态码选择错误类型。/ Pick the error class by status.
+ */
+async function toApiError(response: Response): Promise<ApiError> {
+  let message = `请求失败（${response.status}）`
+  let code: string | undefined
+  try {
+    const body: unknown = await response.json() // 步骤 1 / Step 1
+    const error = (body as { error?: { code?: unknown; message?: unknown } } | null)?.error
+    if (typeof error?.message === 'string' && error.message !== '') message = error.message
+    if (typeof error?.code === 'string') code = error.code
+  } catch {
+    // 错误体不是 JSON：保留通用说明 / Not JSON: keep the generic message.
+  }
+  const details = { status: response.status, code }
+  return response.status === 404 ? new NotFoundError(message, details) : new ApiError(message, details) // 步骤 2
+}
+
+/**
+ * 创建 HTTP 实现 / Create the HTTP implementation.
+ * 输入 / Input: options（见 HttpApiOptions）。
+ * 输出 / Output: SigApi，每个方法对应一个后端接口（见下方对照）。/ one backend endpoint per method.
+ */
+export function createHttpApi(options: HttpApiOptions = {}): SigApi {
+  const baseUrl = options.baseUrl ?? ''
+  const fetchImpl = options.fetchImpl ?? ((input, init) => fetch(input, init))
+  const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS
+
+  /**
+   * 发请求 / Send a request.
+   * 输入 / Input: method、path（以 /api 开头）、body（可选，按 JSON 发送）。
+   * 输出 / Output: 解析后的 JSON；204 时为 undefined。
+   * 步骤 / Steps
+   * 1. 拼网址，启动超时计时器（到时中止请求）。/ Build the URL and arm the timeout.
+   * 2. 调用 fetch；被中止 → "请求超时"，其他异常 → "无法连接服务器"。/ Map abort and network failures.
+   * 3. 非 2xx → toApiError。/ Non-2xx → toApiError.
+   * 4. 204 → undefined；否则解析 JSON，解析失败 → "无法识别的数据"。/ Parse the body.
+   * 5. 无论成败都清除计时器。/ Always clear the timer.
+   */
+  async function request<T>(method: HttpMethod, path: string, body?: unknown): Promise<T> {
+    const controller = new AbortController() // 步骤 1 / Step 1
+    const timer = setTimeout(() => controller.abort(), timeoutMs)
+    const init: RequestInit = { method, signal: controller.signal, headers: { Accept: 'application/json' } }
+    if (body !== undefined) {
+      init.headers = { Accept: 'application/json', 'Content-Type': 'application/json' }
+      init.body = JSON.stringify(body)
+    }
+    try {
+      let response: Response
+      try {
+        response = await fetchImpl(`${baseUrl}${path}`, init) // 步骤 2 / Step 2
+      } catch {
+        throw new ApiError(controller.signal.aborted ? TIMEOUT_ERROR_MESSAGE : NETWORK_ERROR_MESSAGE)
+      }
+      if (!response.ok) throw await toApiError(response) // 步骤 3 / Step 3
+      if (response.status === 204) return undefined as T // 步骤 4 / Step 4
+      try {
+        return (await response.json()) as T
+      } catch {
+        throw new ApiError(controller.signal.aborted ? TIMEOUT_ERROR_MESSAGE : INVALID_RESPONSE_MESSAGE, {
+          status: response.status,
+        })
+      }
+    } finally {
+      clearTimeout(timer) // 步骤 5 / Step 5
+    }
+  }
+
+  return {
+    getDomains: () => request<DomainInfo[]>('GET', '/api/domains'),
+    getFeed: () => request<Feed>('GET', '/api/feed'),
+    getArticle: (articleId) => request<Article>('GET', `/api/articles/${segment(articleId)}`),
+    getArticleAnalysis: (articleId) =>
+      request<ArticleAnalysis>('GET', `/api/articles/${segment(articleId)}/analysis`),
+    listCollections: () => request<Collection[]>('GET', '/api/collections'),
+    listCollectionItems: (collectionId) =>
+      request<CollectionItem[]>('GET', `/api/collections/${segment(collectionId)}/items`),
+    saveToCollection: (collectionId, articleId) =>
+      request<CollectionItem>('PUT', `/api/collections/${segment(collectionId)}/items/${segment(articleId)}`),
+    removeFromCollection: (collectionId, articleId) =>
+      request<void>('DELETE', `/api/collections/${segment(collectionId)}/items/${segment(articleId)}`),
+    startRefresh: (trigger) => request<RefreshRun>('POST', '/api/refresh-runs', { trigger }),
+    getRefreshStatus: (runId) => request<RefreshRun>('GET', `/api/refresh-runs/${segment(runId)}`),
+    searchEvents: (query) => request<EventSearchResult>('POST', '/api/events/search', query),
+    sendChat: (chatRequest) => request<ChatReply>('POST', '/api/chat', chatRequest),
+  }
+}

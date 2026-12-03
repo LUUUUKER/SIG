@@ -1,7 +1,11 @@
 /**
  * 概览 / Overview
- * Playwright 端到端测试配置。运行时自动启动 Vite 开发服务器（已在运行则复用）。
- * Playwright end-to-end config. Starts the Vite dev server automatically (reuses a running one).
+ * Playwright 端到端测试配置（演示数据模式，不需要后端或 Docker）。自动在专用端口 5175 启动强制 mock 的 Vite，
+ * 且不复用已开的服务器——你自己的 pnpm dev（5173）连的是真实后端，复用它会让结果取决于数据库内容（2d-2）。
+ * 真实后端的集成测试见 playwright.integration.config.ts。
+ * Playwright e2e config in mock mode (no backend or Docker). Starts a mock-only Vite on the dedicated
+ * port 5175 and never reuses a running server, since your own `pnpm dev` on 5173 talks to the real
+ * backend. Integration tests against the backend live in playwright.integration.config.ts.
  *
  * 项目 / Projects
  * - desktop-chromium：冒烟与首屏主题（smoke、themeBoot），只在一个尺寸上跑。/ smoke and theme boot, one size.
@@ -11,7 +15,8 @@
  */
 import { defineConfig, devices } from '@playwright/test'
 
-const DEV_SERVER_URL = 'http://127.0.0.1:5173'
+const MOCK_DEV_SERVER_PORT = 5175
+const DEV_SERVER_URL = `http://127.0.0.1:${MOCK_DEV_SERVER_PORT}`
 
 const VIEWPORTS = [
   { name: 'desktop-1440', width: 1440, height: 900 },
@@ -23,6 +28,7 @@ const VIEWPORTS = [
 
 export default defineConfig({
   testDir: './e2e',
+  testIgnore: /integration\//,
   fullyParallel: true,
   reporter: 'list',
   use: {
@@ -42,8 +48,9 @@ export default defineConfig({
     })),
   ],
   webServer: {
-    command: 'pnpm dev --host 127.0.0.1 --strictPort',
+    command: `pnpm dev --host 127.0.0.1 --port ${MOCK_DEV_SERVER_PORT} --strictPort`,
     url: DEV_SERVER_URL,
-    reuseExistingServer: true,
+    reuseExistingServer: false,
+    env: { VITE_SIG_API: 'mock' },
   },
 })

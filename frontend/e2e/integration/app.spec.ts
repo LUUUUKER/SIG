@@ -1,0 +1,136 @@
+/**
+ * 概览 / Overview
+ * 集成测试 IN1–IN7（2d-2）：前端 http 模式 + 真实后端 + sig_e2e 库（每次运行整库重建并写入演示数据）。
+ * 证明页面的数据确实来自后端，而且写操作（收藏、更新）真的落进了数据库。用例按顺序执行；会改数据的
+ * IN4 自己还原，IN5 新增的 3 条放在后面且不影响 IN6、IN7。
+ * Integration tests IN1–IN7: http-mode frontend, real backend, freshly recreated sig_e2e. They prove the
+ * data comes from the backend and that writes (saving, refreshing) persist. Run serially; IN4 restores
+ * its own changes and IN5's three new items do not affect IN6 / IN7.
+ *
+ * 包含 / Contents
+ * - DEFAULT_DOMAIN_NAMES：后端默认七领域的名称与顺序。/ the backend's default domains in order.
+ * - articleCards(page)：列表卡片（通过收藏按钮定位）。/ article cards located via their save buttons.
+ * - IN1–IN7。
+ */
+import { expect, test, type Locator, type Page } from '@playwright/test'
+
+const DEFAULT_DOMAIN_NAMES = ['AI', '科技', 'GitHub', '金融', '中美政治', '体育', '影视']
+const EMPTY_SAVED_MESSAGE = '还没有收藏。点击内容旁的 ◇ 即可加入。'
+
+test.describe.configure({ mode: 'serial' })
+
+/** 列表卡片 / Article cards, found via their save buttons. */
+function articleCards(page: Page): Locator {
+  return page.locator('article').filter({ has: page.getByRole('button', { name: /^(收藏文章|取消收藏)$/ }) })
+}
+
+test('IN1: home reads domains, headlines and news from the backend without console errors', async ({ page }) => {
+  const errors: string[] = []
+  page.on('console', (message) => {
+    if (message.type() === 'error') errors.push(message.text())
+  })
+  page.on('pageerror', (error) => errors.push(error.message))
+
+  const feedResponse = page.waitForResponse((response) => response.url().endsWith('/api/feed'))
+  await page.goto('/')
+  expect((await feedResponse).status()).toBe(200)
+
+  const domainsNav = page.getByRole('navigation', { name: 'DOMAINS' })
+  await expect(domainsNav.getByRole('link')).toContainText(DEFAULT_DOMAIN_NAMES)
+  const carousel = page.getByRole('region', { name: '七个领域头版轮播' })
+  await expect(carousel.getByRole('button', { name: /^查看.+头版$/ })).toHaveCount(DEFAULT_DOMAIN_NAMES.length)
+  await expect(articleCards(page).first()).toBeVisible()
+  await expect(articleCards(page).first().getByText('演示', { exact: true })).toBeVisible()
+
+  await page.waitForLoadState('networkidle')
+  expect(errors).toEqual([])
+})
+
+test('IN2: a domain page filters by slug and type; an unknown slug shows 404', async ({ page }) => {
+  await page.goto('/domain/ai?type=curated')
+  await expect(page.getByRole('heading', { level: 1, name: 'AI' })).toBeVisible()
+  await expect(articleCards(page).first()).toBeVisible()
+  for (const card of await articleCards(page).all()) {
+    await expect(card.getByText('精选文章', { exact: true })).toBeVisible()
+    await expect(card.getByText('AI', { exact: true })).toBeVisible()
+  }
+
+  await page.goto('/domain/no-such-domain')
+  await expect(page.getByRole('heading', { name: '页面不存在' })).toBeVisible()
+})
+
+test('IN3: the article page loads, and the backend generates the analysis on demand', async ({ page }) => {
+  const analysisResponse = page.waitForResponse((response) =>
+    response.url().endsWith('/api/articles/news-ai-agents/analysis'),
+  )
+  await page.goto('/article/news-ai-agents')
+
+  await expect(page.getByRole('heading', { level: 1, name: '当 AI 开始替你行动，谁来决定它的边界？' })).toBeVisible()
+  expect((await analysisResponse).status()).toBe(200)
+  await expect(page.getByText(/一个有用的解读/)).toBeVisible()
+})
+
+test('IN4: saving persists in the database across reloads, and unsaving removes it', async ({ page }) => {
+  await page.goto('/')
+  const firstCard = articleCards(page).first()
+  await expect(firstCard).toBeVisible()
+  const title = (await firstCard.getByRole('link').first().textContent()) ?? ''
+  expect(title).not.toBe('')
+
+  await firstCard.getByRole('button', { name: '收藏文章' }).click()
+  await expect(firstCard.getByRole('button', { name: '取消收藏' })).toBeVisible()
+  await page.getByRole('link', { name: '稍后阅读' }).click()
+  // 先确认已进入稍后阅读页，再只在卡片里找标题：首页的头版与列表可能同时出现同一标题。
+  // Confirm the saved page first, then look only inside cards: home can show the same title twice.
+  const savedHeading = page.getByRole('heading', { level: 1, name: '稍后阅读' })
+  await expect(savedHeading).toBeVisible()
+  await expect(articleCards(page).getByRole('link', { name: title })).toBeVisible()
+
+  await page.reload() // 收藏在服务器上，而不是浏览器里 / saved on the server, not in the browser
+  await expect(savedHeading).toBeVisible()
+  await expect(articleCards(page).getByRole('link', { name: title })).toBeVisible()
+
+  await page.getByRole('button', { name: '取消收藏' }).click()
+  await expect(page.getByText(EMPTY_SAVED_MESSAGE)).toBeVisible()
+  await page.reload()
+  await expect(page.getByText(EMPTY_SAVED_MESSAGE)).toBeVisible()
+})
+
+test('IN5: a manual refresh runs on the backend, then the banner adds the 3 new items', async ({ page }) => {
+  await page.goto('/')
+  await expect(articleCards(page).first()).toBeVisible()
+  const countBefore = await articleCards(page).count()
+
+  await page.getByRole('button', { name: '立即更新' }).click()
+  await expect(page.getByText('更新中…')).toBeVisible()
+  const banner = page.getByRole('button', { name: '有 3 条新内容 · 点击查看' })
+  await expect(banner).toBeVisible({ timeout: 15_000 })
+  await expect(articleCards(page)).toHaveCount(countBefore) // 点击前列表不变 / unchanged until clicked
+
+  await banner.click()
+  await expect(articleCards(page)).toHaveCount(countBefore + 3)
+})
+
+test('IN6: chat sends to the backend and shows its demo reply about the current context', async ({ page }) => {
+  await page.goto('/')
+  await expect(articleCards(page).first()).toBeVisible()
+  const chatResponse = page.waitForResponse((response) => response.url().endsWith('/api/chat'))
+
+  await page.locator('#chat-input').fill('今天有什么值得读？')
+  await page.locator('#chat-input').press('Enter')
+
+  expect((await chatResponse).status()).toBe(200)
+  const chatPanel = page.locator('#chat')
+  await expect(chatPanel.getByText(/当前关联：为你精选/)).toBeVisible()
+  await expect(chatPanel.getByText('（演示回复：尚未连接模型。）', { exact: false })).toBeVisible()
+})
+
+test('IN7: event search goes to the backend and reports that it is not connected', async ({ page }) => {
+  await page.goto('/events')
+  const searchResponse = page.waitForResponse((response) => response.url().endsWith('/api/events/search'))
+
+  await page.getByRole('button', { name: '搜索活动' }).click()
+
+  expect((await searchResponse).status()).toBe(200)
+  await expect(page.getByText(/活动搜索尚未接入真实数据源/)).toBeVisible()
+})

@@ -2,7 +2,7 @@
 
 > 维护规则：后端任何文件的新增、删除、改名，以及接口、调用链、数据表、测试的变化，都要**在同一次改动里**更新本文件。状态列如实标注：✅ 已实现 ／ 📝 计划中。测试状态标注：⬜ 未运行 ／ ✅ 通过 ／ ❌ 失败。
 >
-> 最近更新：2026-12-02 · 阶段 0 完成；阶段 2a 完成（表结构、迁移、演示数据；23 项测试通过）；阶段 2b 完成（读取类接口，37 项测试通过）；阶段 2c-1 完成（增删改查，52 项测试通过）；阶段 2c-2 完成（后台更新、活动搜索、演示对话；共 63 项测试通过）。开发命令见 [../docs/DEVELOPMENT.md](../docs/DEVELOPMENT.md)。
+> 最近更新：2026-12-02 · 阶段 0 完成；阶段 2a 完成（表结构、迁移、演示数据；23 项测试通过）；阶段 2b 完成（读取类接口，37 项测试通过）；阶段 2c-1 完成（增删改查，52 项测试通过）；阶段 2c-2 完成（后台更新、活动搜索、演示对话；共 63 项测试通过）。2026-12-03 · 阶段 2d-2：新增集成 e2e 后端入口 `app.scripts.e2e_backend` 与共用的数据库管理工具 `app/db/admin.py`（PE1–PE2 通过，共 66 项测试通过；conftest 改用共用函数后原有数据库测试全部通过）。开发命令见 [../docs/DEVELOPMENT.md](../docs/DEVELOPMENT.md)。
 
 ## 1. 概览
 
@@ -43,7 +43,8 @@ backend/
 │  ├─ repositories/           查询：domains、sources、articles、analyses、collections、refresh_runs
 │  ├─ models/                 ORM 模型（每个文件一组表）
 │  ├─ demo/                   演示内容（纯数据）、幂等种子写入、演示采集器
-│  └─ scripts/seed_demo.py    命令行：写入演示数据
+│  ├─ db/admin.py             建库 / 重建一次性库 / Alembic 配置（测试与 e2e 共用）
+│  └─ scripts/                命令行：seed_demo（写入演示数据）、e2e_backend（重建 sig_e2e 并启动后端）
 └─ tests/
    ├─ conftest.py             测试库夹具（sig_test，事务回滚）
    ├─ test_health.py          B1、B2
@@ -53,6 +54,7 @@ backend/
    ├─ test_freshness.py       FR1
    ├─ test_headlines.py       HL1–HL4
    ├─ test_schemas.py         SC1
+   ├─ test_e2e_backend.py     PE1、PE2
    ├─ api/                    接口测试（conftest：演示数据 + 固定时间 + 依赖覆盖）
    │  ├─ test_domains_and_feed.py           A1–A4
    │  ├─ test_articles_and_collections.py   A5–A8
@@ -76,8 +78,9 @@ backend/
 | 文件 | 状态 | 主要函数 / 对象 | 职责 |
 |---|---|---|---|
 | `app/main.py` | ✅ | `create_app()`、`lifespan()`、`recover_on_startup()`、`app` | 创建 FastAPI 实例（创建时不连数据库）；lifespan 在启动时把遗留的 running 更新标为失败，数据库不可用时只记日志、不阻止启动 |
-| `app/core/config.py` | ✅ | `Settings`、`get_settings()`、`REPO_ROOT_ENV_FILE` | 读 `DATABASE_URL`（必填）、`TEST_DATABASE_URL`（可选）、`DB_CONNECT_TIMEOUT_SECONDS`（默认 3）、`DEMO_REFRESH_DELAY_SECONDS`（默认 2）；环境变量优先，其次仓库根目录 `.env`；缺必填项立即报错 |
+| `app/core/config.py` | ✅ | `Settings`、`get_settings()`、`REPO_ROOT_ENV_FILE` | 读 `DATABASE_URL`（必填）、`TEST_DATABASE_URL`（可选）、`E2E_DATABASE_URL`（可选，2d-2）、`DB_CONNECT_TIMEOUT_SECONDS`（默认 3）、`DEMO_REFRESH_DELAY_SECONDS`（默认 2）；环境变量优先，其次仓库根目录 `.env`；缺必填项立即报错 |
 | `app/db/session.py` | ✅ | `make_engine()`、`get_engine()`、`check_db()`、`make_session_factory()` | Engine（带连接超时、全进程共用）；`check_db` 执行 `SELECT 1` 不抛异常；Session 工厂 `expire_on_commit=False` |
+| `app/db/admin.py` | ✅ | `alembic_config(url)`、`ensure_database(url)`、`recreate_database(url)`、`BACKEND_DIR`、`DISPOSABLE_DATABASE_SUFFIXES` | 2d-2 从 `tests/conftest.py` 移出，测试与 e2e 共用：指向某库的 Alembic 配置；库不存在则创建（返回是否新建）；整库重建一次性库——库名不以 `_test` / `_e2e` 结尾时在连接前就拒绝，防止误删开发库 |
 | `app/api/health.py` | ✅ | `HealthResponse`、`get_db_checker()`、`health()` | `GET /api/health`，数据库检查经 `Depends` 注入 |
 | `app/models/base.py` | ✅ | `Base`、`NAMING_CONVENTION`、`created_at_column()`、`updated_at_column()` | 声明式基类；约束命名规范（迁移中的约束名稳定）；带时区的时间戳列 |
 | `app/models/domain.py` | ✅ | `Domain` | 领域（用户增删改查，删除＝归档） |
@@ -91,6 +94,7 @@ backend/
 | `app/demo/demo_content.py` | ✅ | `DEFAULT_DOMAINS`、`DEMO_SOURCES`、`build_demo_articles(now)`、`build_refresh_articles(now, run_tag)`、`demo_cluster_id()`、`CONTENT_TYPE_CODES` | 纯数据：7 个默认领域（含 AI 分类说明）、8 个演示信息源、17 篇演示文章（与前端 mockData 一致，时间相对 now） |
 | `app/demo/seed.py` | ✅ | `seed_demo()`、`ensure_default_domains()`、`ensure_system_collection()`、`ensure_demo_sources()`、`upsert_demo_articles()`、`write_demo_article()`、`SeedSummary` | 幂等写入；`reset` 只刷新未收藏的演示文章；不动用户自建数据与归档状态 |
 | `app/scripts/seed_demo.py` | ✅ | `main(argv)` | `uv run python -m app.scripts.seed_demo [--reset]`，一个事务内写入并打印摘要 |
+| `app/scripts/e2e_backend.py` | ✅ | `resolve_e2e_database_url()`、`prepare_e2e_database(url, now)`、`main(argv)`、`E2E_DATABASE_NAME` | 2d-2 集成 e2e 入口：`E2E_DATABASE_URL` 或把 `DATABASE_URL` 库名换成 `sig_e2e` → 整库重建 → 迁移 → 写入演示数据并记录一次"刚刚成功"的基线更新（避免打开网页就自动更新）→ 把 `DATABASE_URL` 指向 e2e 库、清配置缓存 → `uvicorn.run`（默认 127.0.0.1:8002；`--prepare-only` 只准备）。由前端 `playwright.integration.config.ts` 的 webServer 调用；准备与启动放同一进程，是因为 Playwright 先启动 webServer、后执行 globalSetup |
 | `app/core/clock.py` | ✅ | `get_now()`、`Clock`、`get_clock()` | 当前 UTC 时间；`get_clock` 返回可多次调用的时钟，供后台任务在结束时取时间；均可在测试中替换 |
 | `app/core/errors.py` | ✅ | `AppError`、`NotFoundError`、`ConflictError`、`ForbiddenError`、`InvalidInputError` | 业务错误：404 not_found、409 conflict、403 forbidden、422 validation_error（格式正确但违反业务规则） |
 | `app/api/deps.py` | ✅ | `get_db()`、`DbSession`、`Now` | 每请求一个 Session（结束关闭、未提交回滚）；写库的 service 自行 `commit()`，保证响应前已落库 |
@@ -184,7 +188,7 @@ backend/
 
 ## 7. 测试清单
 
-运行：先 `docker compose up -d db`，再 `cd backend && uv run pytest`。接口测试的 `client` 还替换了后台会话工厂（复用同一测试会话）、采集器（无等待）和时钟；TestClient 不进入 lifespan，因此不会连接开发库。不请求数据库夹具的测试（B1–B5、DC1、FR1、HL1–HL4、SC1）不需要数据库。接口测试（A1–A8）用 `tests/api/conftest.py`：在回滚事务中写入演示数据（时间 2026-12-02 19:00 UTC），并覆盖 `get_db` 与 `get_now`。
+运行：先 `docker compose up -d db`，再 `cd backend && uv run pytest`。接口测试的 `client` 还替换了后台会话工厂（复用同一测试会话）、采集器（无等待）和时钟；TestClient 不进入 lifespan，因此不会连接开发库。不请求数据库夹具的测试（B1–B5、DC1、FR1、HL1–HL4、SC1、PE1–PE2）不需要数据库。接口测试（A1–A8）用 `tests/api/conftest.py`：在回滚事务中写入演示数据（时间 2026-12-02 19:00 UTC），并覆盖 `get_db` 与 `get_now`。
 
 ### 7.1 不需要数据库
 
@@ -201,6 +205,8 @@ backend/
 | HL3 | `tests/test_headlines.py` | 同分 | 较新者胜 | ✅ 2026-12-02 |
 | HL4 | `tests/test_headlines.py` | 过期新闻 / 精选 / 名人动态 / 空输入 | 只选 24h 内新闻；空输入 → [] | ✅ 2026-12-02 |
 | SC1 | `tests/test_schemas.py` | `DomainRef`、`FeedOut` 输出 | camelCase；可从普通对象读取属性 | ✅ 2026-12-02 |
+| PE1 | `tests/test_e2e_backend.py` | 未设 / 设置 `E2E_DATABASE_URL` | 默认同服务器的 `sig_e2e`（主机、端口不变）；设置了就用它 | ✅ 2026-12-03 |
+| PE2 | `tests/test_e2e_backend.py` | `recreate_database` 传入库名 `sig`（端口 1 不可连） | 抛 `ValueError`（连接前就拒绝） | ✅ 2026-12-03 |
 | DC1 | `tests/test_demo_content.py` | `build_demo_articles(now)` | 17 篇、覆盖 7 个领域、ID 不重复；新闻与名人动态仅 1 条超出 24h（`news-github-stale`）；都链接到演示信息源；聚类 ID 固定可复现；无时区的时间抛 `ValueError` | ✅ 2026-12-02 |
 
 ### 7.2 需要数据库（`sig_test`）
@@ -286,7 +292,7 @@ backend/
 | 端口 | 宿主机 `localhost:5433`（避开本机 Homebrew PostgreSQL 的 5432） |
 | 数据 | Docker 数据卷 `sig_pgdata`（不在项目文件夹；`docker compose down -v` 会删除） |
 | 账号 | 根目录 `.env`（不进 git）；模板 `.env.example` |
-| 开发库 / 测试库 | `sig` / `sig_test`（测试自动创建并迁移） |
+| 开发库 / 测试库 / e2e 库 | `sig` / `sig_test`（测试自动创建并迁移）/ `sig_e2e`（每次 `pnpm test:integration` 整库重建，2d-2） |
 | 表结构 | Alembic 管理，当前版本 `0001` |
 
 ## 9. 总结

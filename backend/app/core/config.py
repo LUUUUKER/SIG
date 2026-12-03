@@ -7,8 +7,8 @@ validate them in one place, and fail fast at startup when a required value is mi
 
 包含 / Contents
 - REPO_ROOT_ENV_FILE：仓库根目录 .env 的绝对路径（与运行目录无关）。/ absolute path of the repo-root .env.
-- Settings：配置模型（数据库连接串、测试库连接串、连接超时）。
-  Settings: configuration model (database URL, test database URL, connect timeout).
+- Settings：配置模型（数据库连接串、测试库与 e2e 库连接串、连接超时、演示更新耗时）。
+  Settings: configuration model (database URL, test / e2e database URLs, connect timeout, demo delay).
 - get_settings()：读取并缓存一份 Settings，整个进程共用。
   get_settings(): build and cache a single Settings instance for the process.
 """
@@ -31,6 +31,8 @@ class Settings(BaseSettings):
       Required. SQLAlchemy URL.
     - test_database_url：可选。测试库连接串；为空时测试使用同一服务器上的 sig_test 库。
       Optional test database URL; tests default to sig_test on the same server.
+    - e2e_database_url：可选。集成 e2e 库连接串；为空时用同一服务器上的 sig_e2e 库（2d-2）。
+      Optional integration e2e database URL; defaults to sig_e2e on the same server.
     - db_connect_timeout_seconds：连接数据库的最长等待秒数，默认 3，防止健康检查被卡住。
       Max seconds to wait when connecting, default 3.
     - demo_refresh_delay_seconds：演示采集器模拟的耗时秒数，默认 2（测试设为 0）。
@@ -44,6 +46,7 @@ class Settings(BaseSettings):
 
     database_url: str
     test_database_url: str | None = None
+    e2e_database_url: str | None = None
     db_connect_timeout_seconds: int = 3
     demo_refresh_delay_seconds: float = 2.0
 

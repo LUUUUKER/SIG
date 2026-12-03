@@ -2,7 +2,7 @@
 
 > 维护规则：前端任何文件的新增、删除、改名，以及调用链、状态、已定规则的变化，都要**在同一次改动里**更新本文件。状态列必须如实标注：✅ 已实现 ／ 📝 计划中。
 >
-> 最近更新：2026-09-29 · 阶段 0 完成（F1、F2 通过）；阶段 1a 完成（L1–L23、S1–S19 通过）；阶段 1b 完成（样式、外壳、页眉、左栏、助手面板；H5、H7、C1–C9、C15、C16、F1、F2 通过），并修复首屏主题闪烁（L24、V13 通过）；阶段 1c 完成（完整页面与数据接入；H1–H4、H6、H8、H9、C10–C14、P1–P8 通过，共 87 个单元测试 + F2、V13）；阶段 1d 完成（V1–V12 在 5 种尺寸下通过：45 通过、17 按尺寸跳过；修复轮播程序滚动被中途同步打断、活动表单 751–950px 横向溢出）。**阶段 1 全部完成。** 2026-12-02 · 阶段 2d-1 代码完成（类型对齐后端、领域改由 API 提供、网址用 slug 与类型代码、收藏改走系统文件夹"稍后阅读"；仍只用演示数据），受影响测试按新约定修改并全部通过（89 个单元测试；e2e 45 通过、17 按尺寸跳过）。
+> 最近更新：2026-09-29 · 阶段 0 完成（F1、F2 通过）；阶段 1a 完成（L1–L23、S1–S19 通过）；阶段 1b 完成（样式、外壳、页眉、左栏、助手面板；H5、H7、C1–C9、C15、C16、F1、F2 通过），并修复首屏主题闪烁（L24、V13 通过）；阶段 1c 完成（完整页面与数据接入；H1–H4、H6、H8、H9、C10–C14、P1–P8 通过，共 87 个单元测试 + F2、V13）；阶段 1d 完成（V1–V12 在 5 种尺寸下通过：45 通过、17 按尺寸跳过；修复轮播程序滚动被中途同步打断、活动表单 751–950px 横向溢出）。**阶段 1 全部完成。** 2026-12-02 · 阶段 2d-1 代码完成（类型对齐后端、领域改由 API 提供、网址用 slug 与类型代码、收藏改走系统文件夹"稍后阅读"；仍只用演示数据），受影响测试按新约定修改并全部通过（89 个单元测试；e2e 45 通过、17 按尺寸跳过）。2026-12-03 · 阶段 2d-2 代码完成：`httpApi` 接入真实后端，`VITE_SIG_API` 切换（`pnpm dev` 默认 http，测试默认 mock）；演示数据 e2e 改到 5175；新增集成 e2e（5174 + 后端 8002 + 库 `sig_e2e`）；全部通过：单元 114（新增 HA 25 个）、演示数据 e2e 45 通过 / 17 跳过、集成 IN1–IN7 7/7。
 
 ## 1. 概览
 
@@ -45,7 +45,7 @@ features/（页面与业务） → components/（通用界面） → state/（�
 
 - 只能沿箭头方向依赖，禁止反向引用。`app/` 位于最上层，负责组装。
 - `lib/` 只放纯函数，不引用 React，最容易测试。
-- `services/` 是唯一接触数据的地方。当前实现是 `mockApi`；阶段 2 替换为真实 HTTP 实现，页面代码不改。
+- `services/` 是唯一接触数据的地方。有两个实现：`httpApi`（真实后端）与 `mockApi`（演示数据），由 `VITE_SIG_API` 选择，页面代码不改。
 - 测试文件与被测文件同目录（`xxx.test.ts(x)`）；Playwright 端到端测试放 `e2e/`。
 - 每个文件开头写中英双语概览注释；每个函数写输入、输出、功能与步骤。
 
@@ -55,17 +55,21 @@ features/（页面与业务） → components/（通用界面） → state/（�
 frontend/
 ├─ FRONTEND.md               本文档
 ├─ index.html                HTML 外壳（lang=zh-CN，标题 SIG）
-├─ vite.config.ts            Vite 与 Vitest 配置；/api 代理到 127.0.0.1:8001；themeBootPlugin 把 bootTheme 内联进 <head>
-├─ playwright.config.ts      端到端配置：desktop-chromium 跑 smoke / themeBoot；desktop-1440 / 1920 / 1024、tablet-768、mobile-390 五个项目跑 visual.spec.ts
+├─ .env.development          pnpm dev 的默认环境变量：VITE_SIG_API=http（进 git，无密钥）
+├─ vite.config.ts            Vite 与 Vitest 配置；/api 代理到 VITE_API_PROXY_TARGET（默认 127.0.0.1:8001）；themeBootPlugin 把 bootTheme 内联进 <head>
+├─ playwright.config.ts      演示数据 e2e：在 5175 启动强制 mock 的 Vite（不复用已开的服务器）；desktop-chromium 跑 smoke / themeBoot；desktop-1440 / 1920 / 1024、tablet-768、mobile-390 五个项目跑 visual.spec.ts；忽略 e2e/integration
+├─ playwright.integration.config.ts  集成 e2e：后端 8002（app.scripts.e2e_backend 先重建 sig_e2e）+ http 模式 Vite 5174；单 worker 依次执行
 ├─ e2e/                      Playwright 测试
 │  ├─ smoke.spec.ts          F2
 │  ├─ themeBoot.spec.ts      V13
 │  ├─ visual.spec.ts         V1–V12（视觉与布局验收，按宽度跳过不适用的用例）
 │  ├─ helpers.ts             openApp、isDesktop、ensureChatOpen、chatToggle、boxOf
+│  ├─ integration/app.spec.ts  IN1–IN7（真实后端，pnpm test:integration）
 │  └─ screenshots/           V10 生成的新版 / 原型对比截图（不进 git）
 ├─ public/favicon.svg        SIG 图标
 └─ src/
    ├─ main.tsx               入口
+   ├─ vite-env.d.ts          VITE_SIG_API、VITE_API_PROXY_TARGET 的类型声明
    ├─ test/setup.ts          Vitest 全局准备（默认窄屏 matchMedia、每个测试后重置 store）
    ├─ test/testUtils.tsx     测试辅助：setViewportMatches、resetStores、createTestApi、TestProviders、renderApp
    ├─ app/                   组装层：布局、路由、全局 hook
@@ -121,8 +125,9 @@ frontend/
 | 文件 | 状态 | 职责 |
 |---|---|---|
 | `types.ts` | ✅ | 2d-1 起与后端返回结构一一对应：`DomainInfo`（id、slug、name、mark、description、sortOrder、archivedAt）、`DomainRef`（slug、name、mark）、`Article`（`domain: DomainRef`、`contentType: ContentTypeCode`、标题、摘要、重点、发布时间、首次收录时间、事件 ID、最新进展时间、重要度、阅读时长、来源、是否演示）、`Source`（`publishedAt` 可为 null）、`ArticleAnalysis`（含 `generator`）、`Feed`、`Collection`（id、name、description、isSystem、sortOrder、itemCount）、`CollectionItem`（article、addedAt、note）、`RefreshTrigger`、`RefreshRun`（含 `triggeredBy`）、`EventSearchResult`、`ContextRef`、`ChatMessage`、`ChatRequest`、`ChatReply`；时间一律 ISO 字符串 |
-| `errors.ts` | ✅ | `ApiError`（请求失败）、`NotFoundError`（对象不存在） |
-| `api.ts` | ✅ | `SigApi` 接口（2d-1 对齐后端）：`getDomains`、`getFeed`、`getArticle`、`getArticleAnalysis`（打开详情才生成）、`listCollections`、`listCollectionItems(collectionId)`、`saveToCollection(collectionId, articleId)`、`removeFromCollection(collectionId, articleId)`、`startRefresh(trigger)`、`getRefreshStatus`、`searchEvents`、`sendChat`；导出当前实现 `api = createMockApi()`（2d-2 改为按 `VITE_SIG_API` 选择） |
+| `errors.ts` | ✅ | `ApiError`（请求失败；2d-2 起可带 HTTP 状态码 `status` 与后端错误代码 `code`）、`NotFoundError`（对象不存在） |
+| `api.ts` | ✅ | `SigApi` 接口（2d-1 对齐后端）：`getDomains`、`getFeed`、`getArticle`、`getArticleAnalysis`（打开详情才生成）、`listCollections`、`listCollectionItems(collectionId)`、`saveToCollection(collectionId, articleId)`、`removeFromCollection(collectionId, articleId)`、`startRefresh(trigger)`、`getRefreshStatus`、`searchEvents`、`sendChat`；`selectApi(mode)`：`'http'` → `createHttpApi()`，其他或未设置 → `createMockApi()`；`api = selectApi(import.meta.env.VITE_SIG_API)`（`pnpm dev` 由 `.env.development` 设为 http；Vitest 不读该文件，默认 mock） |
+| `httpApi.ts` | ✅ | 2d-2 新增。`createHttpApi({ baseUrl = '', fetchImpl = fetch, timeoutMs = 20000 })`：12 个方法各对应一个后端接口（`GET /api/domains`、`GET /api/feed`、`GET /api/articles/:id`、`GET /api/articles/:id/analysis`、`GET /api/collections`、`GET /api/collections/:id/items`、`PUT` / `DELETE /api/collections/:id/items/:articleId`、`POST /api/refresh-runs {trigger}`、`GET /api/refresh-runs/:id`、`POST /api/events/search`、`POST /api/chat`）；路径中的 id 用 `encodeURIComponent`。内部 `request`：超时中止 → "请求超时，请重试"；网络失败 → "无法连接服务器，请确认后端已启动"；非 2xx → `toApiError`（读统一错误体 `{error:{code,message}}`，404 → `NotFoundError`，其余 → `ApiError`，非 JSON 用"请求失败（状态码）"）；204 → undefined；成功但不是 JSON → "服务器返回了无法识别的数据" |
 | `mockData.ts` | ✅ | `MOCK_DOMAINS`（与后端默认七领域一致：slug、名称、符号、顺序）、`domainRef(slug)`；`buildMockArticles(now)`（七领域新闻 + 1 条超 24h 的过期新闻 + 名人动态 + 7 篇精选）、`buildRefreshBatch(completedAt)`（模拟更新新增 3 条）、`buildDemoAnalysis(article)`（`generator: 'demo'`）；全部 `isDemo: true` |
 | `mockApi.ts` | ✅ | `createMockApi({ now, latencyMs, refreshDurationMs, initialLastRunAt })`：内存状态、模拟延迟（默认 250ms）、`configureMock({ failNext })` 模拟一次失败；默认上次更新为 9 小时前，使首次打开触发模拟更新（约 2 秒）；进行中不重复发起；重复更新不重复加入内容。2d-1：内存收藏夹只有系统文件夹（`MOCK_SYSTEM_COLLECTION_ID`）；收藏 / 取消都幂等（重复收藏保留原 `addedAt`），文件夹不存在抛 `NotFoundError`；`startRefresh(trigger)` 记录 `triggeredBy` |
 | `apiContext.ts` | ✅ | `ApiContext`（默认值为 `api`）与 `useApi()`：测试注入全新 mock，避免测试之间共享内存状态 |
@@ -190,6 +195,7 @@ frontend/
 ## 5. 调用链
 
 1. **启动**：`main` → `AppShell` → `useTheme`（主题）、`useVisitTracker`（访问时间）、`useAutoRefresh`（是否后台更新）。
+0. **数据来源**：`useApi()` → `ApiContext` 默认值 `api = selectApi(VITE_SIG_API)` → `'http'`：`httpApi.request` → `fetch('/api/...')` → Vite 代理 → 后端 :8001（出错 → `toApiError` → `NotFoundError` / `ApiError` → 页面的 `StatusView`）；其他：`mockApi`（测试、演示模式）。
 2. **首页**：`FeedPage` → `useFeed` → `useApi().getFeed` → `HeadlineCarousel`（头版）+ `ContentTypeTabs` + `ArticleList` → `ArticleCard[]`（每张用 `badgeFor` 算标记）+ `ActivityTeaser`。
 3. **自动更新**：`AppShell` → `useAutoRefresh` → 信息流加载后 `needsRefresh`（本会话一次）→ `useStartRefresh` → `api.startRefresh` → `refreshStore.beginRun` → `useRefreshRun` 每秒轮询 `api.getRefreshStatus` → 结束 → `refreshStore.completeRun` → 页眉 `RefreshStatus` 显示新时间；`FeedPage` 的 `NewContentBanner` 显示待显示条数 → 点击 → `clearPending` + 使 `queryKeys.feed` 失效 → 列表重新获取。
 4. **读文章**：`ArticleCard` 标题 → 路由 `/article/:id` → `ArticlePage` → `useArticle` + `AnalysisSection`（`useArticleAnalysis`）→ 设置阅读上下文 + `markClusterSeen`；返回 → `navigate(-1)` → `FeedPage` 的 `useScrollMemory` 在 POP 时恢复滚动。
@@ -341,17 +347,44 @@ frontend/
 | V12 | 刷新页面后对话历史仍在，可从历史切回 | ✅ 2026-09-30 |
 | V13 | 屏蔽应用脚本后，仅靠 `<head>` 内联脚本即设置正确主题（夜间自动 → 深；已存浅色 → 浅）（`e2e/themeBoot.spec.ts`，1b 修复首屏闪烁时提前完成） | ✅ 2026-09-29 |
 
+### 阶段 2d-2 测试清单（2026-12-03 确认）
+
+**契约测试 HA（Vitest，假 fetch；`src/services/httpApi.test.ts`、`src/services/api.test.ts`）**
+
+| 编号 | 场景 → 期望 | 状态 |
+|---|---|---|
+| HA1 | 12 个方法逐个调用：请求方法、网址、请求体正确（如 `startRefresh('auto')` → `POST /api/refresh-runs` `{"trigger":"auto"}`）；id 中的 `/ ? #` 被编码；`baseUrl` 作为前缀 | ✅ 2026-12-03 |
+| HA2 | 成功响应：JSON 原样返回；204 → undefined；202 与 200 都算成功 | ✅ 2026-12-03 |
+| HA3 | 失败响应：404 + 错误体 → `NotFoundError`（后端说明、status、code）；409 → `ApiError`（非 NotFoundError）；500 非 JSON → "请求失败（500）"；fetch 抛错 → "无法连接服务器"；超时 → "请求超时"；2xx 但不是 JSON → "无法识别的数据" | ✅ 2026-12-03 |
+| HA4 | `selectApi`：`'http'` 经 fetch 请求 `/api/domains`；`'mock'`、未设置、`'HTTP'`、空字符串 → 演示数据且不发请求 | ✅ 2026-12-03 |
+
+**集成 IN（Playwright + 真实后端 + `sig_e2e`；`e2e/integration/app.spec.ts`，1440×900，依次执行）**
+
+| 编号 | 场景 → 期望 | 状态 |
+|---|---|---|
+| IN1 | 首页：`/api/feed` 200；左栏 7 个领域按后端顺序；头版 7 条；卡片带"演示"；无控制台错误 | ✅ 2026-12-03 |
+| IN2 | `/domain/ai?type=curated` 每张卡片都是 AI + 精选文章；`/domain/no-such-domain` → 404 | ✅ 2026-12-03 |
+| IN3 | `/article/news-ai-agents`：标题正确；`/analysis` 200，显示后端生成的演示分析 | ✅ 2026-12-03 |
+| IN4 | 收藏首条 → 稍后阅读出现 → 刷新页面仍在（存在数据库）→ 取消后空状态，刷新仍为空 | ✅ 2026-12-03 |
+| IN5 | 点"立即更新"→"更新中…"→"有 3 条新内容"（点击前列表不变）→ 点击后列表多 3 条 | ✅ 2026-12-03 |
+| IN6 | 聊天：`/api/chat` 200；回复含"当前关联：为你精选"与"（演示回复：尚未连接模型。）" | ✅ 2026-12-03 |
+| IN7 | 活动搜索：`/api/events/search` 200；显示"活动搜索尚未接入真实数据源" | ✅ 2026-12-03 |
+
+演示数据 e2e（F2、V1–V13）改在 5175 端口、强制 mock 后重跑：45 通过、17 按尺寸跳过 ✅ 2026-12-03。IN4 首次运行因查找条件不唯一失败（首页头版与列表同标题、路由尚未切换完），已改为先等"稍后阅读"标题、再只在卡片里找链接；集成测试连续两次 7/7 通过。
+
 ## 7. 常用命令
 
 ```bash
-pnpm dev                                # 开发服务器 http://127.0.0.1:5173
+pnpm dev                                # 开发服务器 http://127.0.0.1:5173（连真实后端 :8001，需先启动后端）
+VITE_SIG_API=mock pnpm dev              # 只用演示数据，不需要后端
 pnpm test                               # 单元 + 组件测试
 pnpm exec playwright install chromium   # 首次运行 e2e 前安装浏览器
-pnpm test:e2e                           # 端到端测试
+pnpm test:e2e                           # 端到端·演示数据（自动启动 5175，不需要后端）
+pnpm test:integration                   # 集成·真实后端（需 docker compose up -d db；自动重建 sig_e2e，启动 8002 + 5174）
 pnpm build                              # 类型检查 + 打包
 pnpm lint                               # oxlint 检查
 ```
 
 ## 8. 总结
 
-前端以"分层 + 数据层可替换"为骨架：`lib` 纯函数承载规则（时间、新鲜度、标记、头版），`services` 隔离数据来源，`state` 管界面状态，`features` 组合成页面。阶段 1 用标注清楚的演示数据还原已认可的设计与交互；阶段 2 起只替换 `services` 的实现即可接入真实后端。
+前端以"分层 + 数据层可替换"为骨架：`lib` 纯函数承载规则（时间、新鲜度、标记、头版），`services` 隔离数据来源，`state` 管界面状态，`features` 组合成页面。阶段 1 用标注清楚的演示数据还原已认可的设计与交互；阶段 2d-2 起 `services` 增加 `httpApi` 接入真实后端，由 `VITE_SIG_API` 选择实现，页面代码不变；演示数据 e2e 与真实后端集成 e2e 分开运行。

@@ -18,7 +18,7 @@ from sqlalchemy import Engine, create_engine, inspect
 from sqlalchemy.engine import URL
 
 from app.models import Base
-from tests.conftest import alembic_config
+from app.db.admin import alembic_config
 
 EXPECTED_TABLES = {
     "domains",

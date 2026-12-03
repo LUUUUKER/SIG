@@ -9,27 +9,27 @@ not request these fixtures never touch the database.
 
 包含 / Contents
 - resolve_test_database_url()：TEST_DATABASE_URL，或把 DATABASE_URL 的库名换成 sig_test。
-- alembic_config(url)：指向测试库的 Alembic 配置。/ Alembic config for the test database.
-- ensure_test_database(url)：库不存在则创建；连不上时给出启动提示并让测试失败。
+- alembic_config：从 app.db.admin 重新导出（2d-2 起与 e2e 脚本共用）。/ re-exported from app.db.admin.
+- ensure_test_database(url)：调用 app.db.admin.ensure_database；连不上时给出启动提示并让测试失败。
 - test_database_url（会话级）：确保测试库存在并迁移到 head。/ ensure + migrate once per session.
 - test_engine（会话级）：测试库 Engine。/ engine for the test database.
 - db_session（函数级）：绑定到外层事务的 Session，测试结束回滚。/ a rolled-back Session per test.
 """
 
 from collections.abc import Iterator
-from pathlib import Path
 
 import pytest
 from alembic import command
-from alembic.config import Config
-from sqlalchemy import Engine, create_engine, text
+from sqlalchemy import Engine, create_engine
 from sqlalchemy.engine import URL, make_url
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
+from app.db.admin import alembic_config, ensure_database
 
-BACKEND_DIR = Path(__file__).resolve().parents[1]
+__all__ = ["alembic_config"]
+
 TEST_DATABASE_NAME = "sig_test"
 DATABASE_NOT_RUNNING_HINT = "无法连接测试数据库：请先在仓库根目录运行 `docker compose up -d db`。"
 
@@ -45,39 +45,17 @@ def resolve_test_database_url() -> URL:
     return make_url(settings.database_url).set(database=TEST_DATABASE_NAME)
 
 
-def alembic_config(url: URL) -> Config:
-    """
-    Alembic 配置 / Alembic config.
-    输入 / Input: url —— 目标数据库。/ target database.
-    输出 / Output: 读取 backend/alembic.ini、显式指定连接串、不改动测试日志配置的 Config。
-    """
-    config = Config(str(BACKEND_DIR / "alembic.ini"))
-    config.set_main_option("sqlalchemy.url", url.render_as_string(hide_password=False).replace("%", "%%"))
-    config.attributes["configure_logger"] = False
-    return config
-
-
 def ensure_test_database(url: URL) -> None:
     """
     确保测试库存在 / Ensure the test database exists.
     步骤 / Steps
-    1. 连接同服务器的 postgres 管理库（自动提交模式，CREATE DATABASE 不能在事务里执行）。
-       Connect to the server's postgres database in autocommit mode.
+    1. ensure_database：库不存在则创建。/ Create it when missing.
     2. 连接失败 → pytest.fail 并提示先启动数据库。/ Fail with a start-the-database hint.
-    3. 测试库不存在则创建。/ Create it when missing.
     """
-    admin_engine = create_engine(url.set(database="postgres"), isolation_level="AUTOCOMMIT")  # 步骤 1
     try:
-        with admin_engine.connect() as connection:
-            exists = connection.scalar(
-                text("SELECT 1 FROM pg_database WHERE datname = :name"), {"name": url.database}
-            )
-            if exists is None:  # 步骤 3 / Step 3
-                connection.execute(text(f'CREATE DATABASE "{url.database}"'))
+        ensure_database(url)  # 步骤 1 / Step 1
     except OperationalError as error:  # 步骤 2 / Step 2
         pytest.fail(f"{DATABASE_NOT_RUNNING_HINT}\n{error}")
-    finally:
-        admin_engine.dispose()
 
 
 @pytest.fixture(scope="session")

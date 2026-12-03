@@ -1,15 +1,20 @@
 /**
  * 概览 / Overview
- * 数据层接口：列出前端需要的全部数据操作，并导出当前使用的实现。页面只依赖这个接口，
- * 阶段 2 把实现从 mock 换成真实 HTTP 调用时，页面代码不用改。
- * Data-layer contract listing every data operation the UI needs, plus the implementation in use.
- * Pages depend only on this contract, so swapping mock for HTTP in phase 2 needs no page changes.
+ * 数据层接口：列出前端需要的全部数据操作，并按环境变量 VITE_SIG_API 选择实现。页面只依赖这个接口，
+ * 在演示数据与真实后端之间切换时页面代码不用改。
+ * Data-layer contract listing every data operation the UI needs, and the implementation chosen by
+ * VITE_SIG_API. Pages depend only on this contract, so switching between mock and HTTP needs no page changes.
  *
  * 包含 / Contents
  * - SigApi：接口定义。/ the contract.
- * - api：当前实现（阶段 1 为 createMockApi()）。/ current implementation (mock in phase 1).
+ * - ApiMode、selectApi(mode)：'http' → createHttpApi()；其他或未设置 → createMockApi()（最安全的默认）。
+ *   'http' selects the real backend; anything else (or unset) selects the mock.
+ * - api：当前实现 = selectApi(import.meta.env.VITE_SIG_API)。pnpm dev 由 .env.development 设为 http；
+ *   Vitest 不读该文件，因此测试默认用 mock。
+ *   The implementation in use; `pnpm dev` gets http from .env.development, Vitest stays on mock.
  */
 
+import { createHttpApi } from './httpApi'
 import { createMockApi } from './mockApi'
 import type {
   Article,
@@ -53,4 +58,15 @@ export interface SigApi {
   sendChat(request: ChatRequest): Promise<ChatReply>
 }
 
-export const api: SigApi = createMockApi()
+export type ApiMode = 'http' | 'mock'
+
+/**
+ * 选择实现 / Pick the implementation.
+ * 输入 / Input: mode —— 通常是 import.meta.env.VITE_SIG_API。/ usually VITE_SIG_API.
+ * 输出 / Output: 'http' → 真实后端；其他值或未设置 → 演示数据。/ http → backend; otherwise mock.
+ */
+export function selectApi(mode: string | undefined): SigApi {
+  return mode === 'http' ? createHttpApi() : createMockApi()
+}
+
+export const api: SigApi = selectApi(import.meta.env.VITE_SIG_API)
