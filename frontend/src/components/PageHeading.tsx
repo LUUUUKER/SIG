@@ -1,6 +1,6 @@
 /**
  * 概览 / Overview
- * 页面标题：领域页、稍后阅读、近期活动等使用的紧凑标题；首页可只对读屏可见（原型首页不显示大标题）。
+ * 页面标题：领域页、收藏、近期活动等使用的紧凑标题；首页可只对读屏可见（原型首页不显示大标题）。
  * Page heading used by domain, saved and events pages; the home page can keep it screen-reader only
  * (the prototype shows no big heading on home).
  *

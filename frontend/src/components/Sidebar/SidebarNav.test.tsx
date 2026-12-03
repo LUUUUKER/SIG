@@ -1,7 +1,7 @@
 /**
  * 概览 / Overview
  * 左栏测试 C5：两组导航与标签、领域来自 API（顺序与 mock 一致）、当前页 aria-current、切换领域保留内容类型代码、
- * 无"你的关注"；领域加载失败时显示重试。
+ * 无"你的关注"；领域加载失败时显示重试。2f 起"稍后阅读"入口改名为"收藏"。
  * Test C5: both groups and labels, domains from the API in order, aria-current, domain links keep the
  * ?type code, no "你的关注"; a retry button when domains fail to load.
  */
@@ -35,7 +35,7 @@ describe('SidebarNav', () => {
     const myEdition = screen.getByRole('navigation', { name: 'MY EDITION' })
     expect(within(myEdition).getAllByRole('link').map((link) => link.textContent)).toEqual([
       '◉为你精选',
-      '◇稍后阅读',
+      '◇收藏',
       '↗近期活动',
       '▦信息源与领域',
     ])

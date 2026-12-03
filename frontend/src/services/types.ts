@@ -15,15 +15,26 @@
  * - SourceInfo、SourceDomainTag（2e-2）：信息源总表的一行及其领域标签（Source 已用于文章的原文链接）。
  *   A row of the source registry and its domain tags (`Source` already names an article's link).
  * - 重新导出 ContentTypeCode、EventQuery、DomainDraft、DomainChanges（2e-1）、SourceKind、SourceDraft、
- *   SourceChanges（2e-2）。/ re-exports.
+ *   SourceChanges（2e-2）、CollectionDraft、CollectionChanges（2f）。/ re-exports.
  */
 
+import type { CollectionChanges, CollectionDraft } from '../lib/collectionForms'
 import type { ContentTypeCode } from '../lib/contentTypes'
 import type { EventQuery } from '../lib/eventFilters'
 import type { DomainChanges, DomainDraft } from '../lib/manageForms'
 import type { SourceChanges, SourceDraft, SourceKind } from '../lib/sourceForms'
 
-export type { ContentTypeCode, DomainChanges, DomainDraft, EventQuery, SourceChanges, SourceDraft, SourceKind }
+export type {
+  CollectionChanges,
+  CollectionDraft,
+  ContentTypeCode,
+  DomainChanges,
+  DomainDraft,
+  EventQuery,
+  SourceChanges,
+  SourceDraft,
+  SourceKind,
+}
 
 export interface DomainInfo {
   id: string

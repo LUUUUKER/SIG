@@ -1,9 +1,9 @@
 /**
  * 概览 / Overview
- * 视觉与布局验收 V1–V12：在 1440×900、1920×1080、1024×768、768×1024、390×844 五种尺寸各跑一遍
+ * 视觉与布局验收 V1–V12、V14（2f）：在 1440×900、1920×1080、1024×768、768×1024、390×844 五种尺寸各跑一遍
  * （项目见 playwright.config.ts）。只适用于桌面或窄屏的用例按视口宽度跳过。
  * V10 只生成新版与原型的对比截图供人工检查，不判定通过或失败。
- * Visual/layout acceptance V1–V12 at five viewport sizes. Desktop- or narrow-only cases skip by width.
+ * Visual/layout acceptance V1–V12 and V14 at five viewport sizes. Desktop- or narrow-only cases skip by width.
  * V10 only produces new-vs-prototype screenshots for manual review; it never fails on differences.
  */
 import { expect, test, type Page } from '@playwright/test'
@@ -124,12 +124,12 @@ test('V6: the composer grows to 144px, then scrolls, and shrinks after sending',
   expect((await boxOf(composer)).height).toBeLessThanOrEqual(27)
 })
 
-test('V7: at 390px the horizontal nav still offers 稍后阅读 and 近期活动', async ({ page }) => {
+test('V7: at 390px the horizontal nav still offers 收藏 and 近期活动', async ({ page }) => {
   test.skip((page.viewportSize()?.width ?? 0) > 600, 'phone width only')
   await openApp(page, '/')
 
   const navigation = page.getByRole('navigation', { name: 'MY EDITION' })
-  await expect(navigation.getByRole('link', { name: '稍后阅读' })).toBeVisible()
+  await expect(navigation.getByRole('link', { name: '收藏', exact: true })).toBeVisible()
   await expect(navigation.getByRole('link', { name: '近期活动' })).toBeVisible()
   expect(await hasHorizontalOverflow(page)).toBe(false)
 })
@@ -207,4 +207,30 @@ test('V12: chat history survives a reload and can be reopened', async ({ page })
 
   await expect(page.locator('#chat').getByText('今天最值得深读的是什么？').first()).toBeVisible()
   await expect(page.locator('#chat').getByText('（演示回复：尚未连接模型。）', { exact: false })).toBeVisible()
+})
+
+test('V14: the save-to dialog fits the viewport, and a new folder page has no horizontal overflow', async ({ page }) => {
+  await openApp(page, '/', { waitForCards: true })
+  await page.getByRole('button', { name: '收藏到…' }).first().click()
+  const dialog = page.getByRole('dialog', { name: '收藏到…' })
+  await expect(dialog.getByRole('checkbox', { name: '稍后阅读' })).toBeVisible()
+
+  const viewport = page.viewportSize() ?? { width: 0, height: 0 }
+  const dialogBox = await boxOf(dialog)
+  expect(dialogBox.x).toBeGreaterThanOrEqual(0)
+  expect(dialogBox.x + dialogBox.width).toBeLessThanOrEqual(viewport.width)
+  expect(dialogBox.y + dialogBox.height).toBeLessThanOrEqual(viewport.height)
+  expect(await hasHorizontalOverflow(page)).toBe(false)
+
+  await dialog.getByLabel('新建文件夹').fill('一个名字相当长的研究资料文件夹，用来检查窄屏下的标签排布')
+  await dialog.getByRole('button', { name: '新建' }).click()
+  await expect(dialog.getByRole('checkbox', { name: /一个名字相当长/ })).toBeChecked()
+  await dialog.getByRole('button', { name: '保存' }).click()
+  await expect(dialog).toBeHidden()
+
+  await page.getByRole('link', { name: '收藏', exact: true }).first().click()
+  await page.getByRole('navigation', { name: '收藏文件夹' }).getByRole('link', { name: /一个名字相当长/ }).click()
+  await expect(page.getByRole('heading', { level: 2, name: /一个名字相当长/ })).toBeVisible()
+  await expect(page.getByRole('button', { name: '写备注' })).toBeVisible()
+  expect(await hasHorizontalOverflow(page)).toBe(false)
 })

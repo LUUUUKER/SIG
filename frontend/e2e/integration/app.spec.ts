@@ -1,6 +1,6 @@
 /**
  * 概览 / Overview
- * 集成测试 IN1–IN9（2d-2；IN8 领域管理为 2e-1，IN9 信息源管理为 2e-2）：前端 http 模式 + 真实后端 + sig_e2e 库（每次运行整库重建并写入演示数据）。
+ * 集成测试 IN1–IN10（2d-2；IN8 领域管理为 2e-1，IN9 信息源管理为 2e-2，IN10 收藏夹为 2f）：前端 http 模式 + 真实后端 + sig_e2e 库（每次运行整库重建并写入演示数据）。
  * 证明页面的数据确实来自后端，而且写操作（收藏、更新）真的落进了数据库。用例按顺序执行；会改数据的
  * IN4 自己还原，IN5 新增的 3 条放在后面且不影响 IN6、IN7。
  * Integration tests IN1–IN7: http-mode frontend, real backend, freshly recreated sig_e2e. They prove the
@@ -10,7 +10,7 @@
  * 包含 / Contents
  * - DEFAULT_DOMAIN_NAMES：后端默认七领域的名称与顺序。/ the backend's default domains in order.
  * - articleCards(page)：列表卡片（通过收藏按钮定位）。/ article cards located via their save buttons.
- * - IN1–IN9。
+ * - IN1–IN10。
  */
 import { expect, test, type Locator, type Page } from '@playwright/test'
 
@@ -79,10 +79,10 @@ test('IN4: saving persists in the database across reloads, and unsaving removes 
 
   await firstCard.getByRole('button', { name: '收藏文章' }).click()
   await expect(firstCard.getByRole('button', { name: '取消收藏' })).toBeVisible()
-  await page.getByRole('link', { name: '稍后阅读' }).click()
+  await page.getByRole('link', { name: '收藏', exact: true }).click() // 2f 起左栏入口叫"收藏" / renamed in 2f
   // 先确认已进入稍后阅读页，再只在卡片里找标题：首页的头版与列表可能同时出现同一标题。
   // Confirm the saved page first, then look only inside cards: home can show the same title twice.
-  const savedHeading = page.getByRole('heading', { level: 1, name: '稍后阅读' })
+  const savedHeading = page.getByRole('heading', { level: 2, name: '稍后阅读' }) // 2f 起 h1 为"收藏" / h1 is 收藏
   await expect(savedHeading).toBeVisible()
   await expect(articleCards(page).getByRole('link', { name: title })).toBeVisible()
 
@@ -197,4 +197,48 @@ test('IN9: source management (create with a tag, toggle enabled, delete) persist
   await page.reload()
   await expect(table.getByRole('row')).toHaveCount(9)
   await expect(table.getByRole('row').filter({ hasText: 'Example Feed' })).toHaveCount(0)
+})
+
+test('IN10: folders, save-to and notes persist on the backend; deleting a folder keeps the article', async ({ page }) => {
+  await page.goto('/saved')
+  await expect(page.getByRole('heading', { level: 2, name: '稍后阅读' })).toBeVisible()
+  await page.getByRole('button', { name: '新建文件夹' }).click()
+  const createForm = page.getByRole('form', { name: '新建文件夹' })
+  await createForm.getByLabel('名称').fill('研究')
+  await createForm.getByRole('button', { name: '创建' }).click()
+  await expect(page.getByRole('heading', { level: 2, name: '研究' })).toBeVisible()
+
+  await page.goto('/')
+  const firstCard = articleCards(page).first()
+  const title = (await firstCard.getByRole('link').first().textContent()) ?? ''
+  await firstCard.getByRole('button', { name: '收藏到…' }).click()
+  const dialog = page.getByRole('dialog', { name: '收藏到…' })
+  await dialog.getByRole('checkbox', { name: '稍后阅读' }).check()
+  await dialog.getByRole('checkbox', { name: '研究' }).check()
+  await dialog.getByRole('button', { name: '保存' }).click()
+  await expect(dialog).toBeHidden()
+  await expect(firstCard.getByRole('button', { name: '取消收藏' })).toBeVisible()
+
+  await page.reload() // 存在后端数据库 / persisted on the backend
+  await page.getByRole('link', { name: '收藏', exact: true }).click()
+  const folderTabs = page.getByRole('navigation', { name: '收藏文件夹' })
+  await expect(folderTabs.getByRole('link', { name: '稍后阅读（1 篇）' })).toBeVisible()
+  await folderTabs.getByRole('link', { name: '研究（1 篇）' }).click()
+  await expect(articleCards(page).getByRole('link', { name: title })).toBeVisible()
+
+  await page.getByRole('button', { name: '写备注' }).click()
+  await page.getByRole('textbox', { name: '备注' }).fill('第二节最有用') // getByLabel 会同时匹配表单"编辑备注" / getByLabel also matches the form
+  await page.getByRole('button', { name: '保存备注' }).click()
+  await expect(articleCards(page).getByText('第二节最有用')).toBeVisible()
+  await page.reload()
+  await expect(articleCards(page).getByText('第二节最有用')).toBeVisible()
+
+  await page.getByRole('button', { name: '删除文件夹' }).click()
+  await page.getByRole('button', { name: '确认删除' }).click()
+  await expect(page).toHaveURL(/\/saved$/)
+  await expect(folderTabs.getByRole('link', { name: /^研究/ })).toHaveCount(0)
+  await expect(articleCards(page).getByRole('link', { name: title })).toBeVisible() // 文章还在稍后阅读 / still saved
+
+  await page.getByRole('button', { name: '取消收藏' }).click() // 还原，避免影响后续运行 / clean up
+  await expect(page.getByText(EMPTY_SAVED_MESSAGE)).toBeVisible()
 })

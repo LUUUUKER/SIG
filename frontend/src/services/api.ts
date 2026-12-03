@@ -22,6 +22,8 @@ import type {
   ChatReply,
   ChatRequest,
   Collection,
+  CollectionChanges,
+  CollectionDraft,
   CollectionItem,
   DomainChanges,
   DomainDraft,
@@ -69,10 +71,28 @@ export interface SigApi {
   listCollections(): Promise<Collection[]>
   /** 文件夹里的文章，最近加入在前；不存在抛 NotFoundError。/ Items in a folder, newest first. */
   listCollectionItems(collectionId: string): Promise<CollectionItem[]>
-  /** 收藏到文件夹（幂等）。/ Save an article into a folder (idempotent). */
-  saveToCollection(collectionId: string, articleId: string): Promise<CollectionItem>
+  /**
+   * 收藏到文件夹（幂等；已收藏则保留加入时间）。note 省略时不改备注（2f：撤销"移出"时用它带回备注）。
+   * Save into a folder (idempotent); note is left unchanged when omitted.
+   */
+  saveToCollection(collectionId: string, articleId: string, note?: string): Promise<CollectionItem>
   /** 从文件夹取消收藏（幂等）。/ Remove an article from a folder (idempotent). */
   removeFromCollection(collectionId: string, articleId: string): Promise<void>
+  /** 新建文件夹（排在最后）；重名 → 409（2f）。/ Create a folder (appended); duplicate name → 409. */
+  createCollection(draft: CollectionDraft): Promise<Collection>
+  /** 修改文件夹（只改传入字段）；重名 → 409；"稍后阅读"改名 → 403。/ Partial update; 409 / 403. */
+  updateCollection(collectionId: string, changes: CollectionChanges): Promise<Collection>
+  /** 删除文件夹，只解除收藏关系、文章保留；"稍后阅读" → 403。/ Delete; articles stay; system → 403. */
+  deleteCollection(collectionId: string): Promise<void>
+  /** 修改某文件夹里一篇文章的备注；不在该文件夹 → 404。/ Update a note; 404 if not in the folder. */
+  updateCollectionNote(collectionId: string, articleId: string, note: string): Promise<CollectionItem>
+  /** 这篇文章所在的文件夹 ID；文章不存在 → 404。/ Folder ids containing the article. */
+  getArticleCollections(articleId: string): Promise<string[]>
+  /**
+   * 一次性设定文章所在文件夹（"收藏到…"）：移出不在列表里的、加入新的、已在的保留加入时间与备注。
+   * 文件夹不存在 → 422；文章不存在 → 404。返回设定后的文件夹 ID。/ Set all folders at once.
+   */
+  setArticleCollections(articleId: string, collectionIds: string[]): Promise<string[]>
   /** 发起后台更新；已有进行中的更新则返回它。/ Start a refresh, or return the one in progress. */
   startRefresh(trigger: RefreshTrigger): Promise<RefreshRun>
   /** 查询更新状态。/ Poll a refresh. */

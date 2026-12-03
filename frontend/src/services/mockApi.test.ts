@@ -1,7 +1,7 @@
 /**
  * 概览 / Overview
  * 演示 API 测试 S1–S6、S20–S21：信息流过滤、系统文件夹收藏、模拟更新、活动搜索、演示对话、找不到的对象；
- * 领域管理（新建、修改、重排、归档、恢复，2e-1）；信息源管理 S22–S23（2e-2）。
+ * 领域管理（新建、修改、重排、归档、恢复，2e-1）；信息源管理 S22–S23（2e-2）；收藏夹管理 S24–S26（2f）。
  * Tests S1–S6 for the mock API: feed filtering, saving to the system folder, simulated refresh, events,
  * chat, not-found.
  */
@@ -74,6 +74,81 @@ describe('mockApi collections', () => {
     await api.removeFromCollection(folderId, 'news-ai-agents') // 幂等 / idempotent
     expect(await itemIds()).toEqual([])
     await expect(api.listCollectionItems('missing-folder')).rejects.toBeInstanceOf(NotFoundError)
+  })
+})
+
+describe('mockApi collection management', () => {
+  it('S24: creates, renames and deletes folders; protects the system folder; deleting keeps the articles', async () => {
+    const api = makeApi()
+
+    const research = await api.createCollection({ name: ' 研究 ', description: '论文' })
+    expect(research).toMatchObject({ name: '研究', description: '论文', isSystem: false, itemCount: 0 })
+    await expect(api.createCollection({ name: '研究', description: '' })).rejects.toMatchObject({
+      status: 409,
+      code: 'conflict',
+      message: '已有同名的收藏文件夹',
+    })
+    await expect(api.createCollection({ name: '', description: '' })).rejects.toMatchObject({ status: 422 })
+    const travel = await api.createCollection({ name: '旅行', description: '' })
+    expect((await api.listCollections()).map((folder) => folder.name)).toEqual(['稍后阅读', '研究', '旅行'])
+
+    expect(await api.updateCollection(research.id, { name: '研究资料' })).toMatchObject({ name: '研究资料' })
+    await expect(api.updateCollection(travel.id, { name: '研究资料' })).rejects.toMatchObject({ status: 409 })
+    await expect(api.updateCollection(MOCK_SYSTEM_COLLECTION_ID, { name: '待读' })).rejects.toMatchObject({
+      status: 403,
+      code: 'forbidden',
+    })
+    expect(await api.updateCollection(MOCK_SYSTEM_COLLECTION_ID, { description: '随手存' })).toMatchObject({
+      description: '随手存',
+    })
+    await expect(api.deleteCollection(MOCK_SYSTEM_COLLECTION_ID)).rejects.toMatchObject({ status: 403 })
+
+    await api.saveToCollection(research.id, 'news-ai-agents')
+    await api.deleteCollection(research.id)
+    expect((await api.listCollections()).map((folder) => folder.name)).toEqual(['稍后阅读', '旅行'])
+    await expect(api.listCollectionItems(research.id)).rejects.toBeInstanceOf(NotFoundError)
+    expect(await api.getArticleCollections('news-ai-agents')).toEqual([])
+    expect((await api.getArticle('news-ai-agents')).id).toBe('news-ai-agents')
+  })
+
+  it('S25: sets an article\'s folders at once, keeping existing items and their notes', async () => {
+    const api = makeApi()
+    const keep = await api.createCollection({ name: '保留', description: '' })
+    const drop = await api.createCollection({ name: '移除', description: '' })
+    await api.saveToCollection(keep.id, 'news-ai-agents', '留着的备注')
+    await api.saveToCollection(drop.id, 'news-ai-agents')
+    expect(await api.getArticleCollections('news-ai-agents')).toEqual([keep.id, drop.id])
+
+    const result = await api.setArticleCollections('news-ai-agents', [MOCK_SYSTEM_COLLECTION_ID, keep.id, keep.id])
+    expect(result).toEqual([MOCK_SYSTEM_COLLECTION_ID, keep.id])
+    expect(await api.getArticleCollections('news-ai-agents')).toEqual([MOCK_SYSTEM_COLLECTION_ID, keep.id])
+    expect((await api.listCollectionItems(keep.id))[0].note).toBe('留着的备注')
+    expect(await api.listCollectionItems(drop.id)).toEqual([])
+
+    await expect(api.setArticleCollections('news-ai-agents', ['missing-folder'])).rejects.toMatchObject({ status: 422 })
+    await expect(api.setArticleCollections('missing-article', [keep.id])).rejects.toBeInstanceOf(NotFoundError)
+    await expect(api.getArticleCollections('missing-article')).rejects.toBeInstanceOf(NotFoundError)
+    expect(await api.setArticleCollections('news-ai-agents', [])).toEqual([])
+    expect(await api.getArticleCollections('news-ai-agents')).toEqual([])
+  })
+
+  it('S26: edits notes (404 when not in the folder) and re-saving with a note brings it back', async () => {
+    const api = makeApi()
+    const folder = await api.createCollection({ name: '研究', description: '' })
+    await api.saveToCollection(folder.id, 'news-ai-agents')
+
+    expect(await api.updateCollectionNote(folder.id, 'news-ai-agents', ' 第二节最有用 ')).toMatchObject({
+      note: '第二节最有用',
+    })
+    await expect(api.updateCollectionNote(folder.id, 'news-sports-nba', '备注')).rejects.toBeInstanceOf(NotFoundError)
+    await expect(api.updateCollectionNote(folder.id, 'news-ai-agents', '备'.repeat(2001))).rejects.toMatchObject({
+      status: 422,
+    })
+    expect((await api.saveToCollection(folder.id, 'news-ai-agents')).note).toBe('第二节最有用') // 不传备注不改 / unchanged
+
+    await api.removeFromCollection(folder.id, 'news-ai-agents')
+    const restored = await api.saveToCollection(folder.id, 'news-ai-agents', '第二节最有用')
+    expect(restored.note).toBe('第二节最有用')
   })
 })
 

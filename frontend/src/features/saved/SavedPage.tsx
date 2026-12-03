@@ -1,57 +1,126 @@
 /**
  * 概览 / Overview
- * 稍后阅读：显示系统文件夹"稍后阅读"里的文章（最近收藏在前），不受 24 小时窗口限制；没有收藏时显示空状态。
- * 多文件夹浏览在阶段 2f 加入。
- * Saved articles from the system folder "稍后阅读", most recent first, not limited by the 24h window;
- * empty state when none. Browsing other folders arrives in 2f.
+ * 收藏页（2f，/saved 与 /saved/:folderId）：标题"收藏"、文件夹标签（带篇数，/saved 为系统文件夹"稍后阅读"）、
+ * "新建文件夹"表单（建好后跳到新文件夹），以及当前文件夹的内容（FolderView，按文件夹 id 重置状态）。
+ * 网址里的文件夹不存在时显示 404。收藏的文章不受 24 小时窗口限制。
+ * Collections page: heading, folder tabs with counts (/saved is the system folder "稍后阅读"), a create
+ * form that navigates to the new folder, and the current folder (FolderView, keyed by id). Unknown folder
+ * ids show the 404 page. Saved articles ignore the 24h window.
  *
  * 包含 / Contents
  * - SavedPage()。
+ * - 内部 / Internal: folderPath(folder)。
  */
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
+import { NavLink, useNavigate, useParams } from 'react-router'
 import { PageHeading } from '../../components/PageHeading'
 import { StatusView } from '../../components/StatusView'
-import { useCollectionItems, useSystemCollection } from '../../services/queries'
+import { emptyCollectionDraft, type CollectionDraft } from '../../lib/collectionForms'
+import { useCollectionMutations, useCollections } from '../../services/queries'
+import type { Collection } from '../../services/types'
+import { toastStore } from '../../state/toastStore'
 import { useUiStore } from '../../state/uiStore'
-import { ArticleList } from '../feed/ArticleList'
+import { NotFoundPage } from '../notFound/NotFoundPage'
+import { CollectionForm } from './CollectionForm'
+import { FolderView } from './FolderView'
+import styles from './Saved.module.css'
+
+/** 文件夹网址：系统文件夹为 /saved，其余为 /saved/:id / Folder URL. */
+function folderPath(folder: Collection): string {
+  return folder.isSystem ? '/saved' : `/saved/${encodeURIComponent(folder.id)}`
+}
 
 /**
- * 稍后阅读 / Saved page.
+ * 收藏页 / Collections page.
  * 步骤 / Steps
- * 1. 设置阅读上下文。/ Set the reading context.
- * 2. 先取文件夹列表找到系统文件夹，再取其中的文章；任一步加载中 / 失败可重试 / 列表或空状态。
- *    Find the system folder, then load its items, with loading, retry and empty states.
+ * 1. 读取文件夹列表；按网址找到当前文件夹（没有 folderId → 系统文件夹）；找不到 → 404。
+ *    Load folders and resolve the current one; unknown id → 404.
+ * 2. 设置阅读上下文"收藏 · 文件夹名"。/ Set the reading context.
+ * 3. 新建文件夹：表单提交 → create → 跳到新文件夹 + 提示。/ Create, then navigate to it.
+ * 4. 渲染文件夹标签与当前文件夹内容。/ Render the tabs and the folder view.
  */
 export function SavedPage() {
-  const { systemCollection, query: collectionsQuery } = useSystemCollection()
-  const items = useCollectionItems(systemCollection?.id ?? null)
+  const { folderId } = useParams()
+  const collectionsQuery = useCollections()
+  const { create } = useCollectionMutations()
+  const navigate = useNavigate()
   const setReadingContext = useUiStore((state) => state.setReadingContext)
+  const [creating, setCreating] = useState(false)
+
+  const folders = collectionsQuery.data
+  const currentFolder =
+    folders === undefined
+      ? undefined
+      : folders.find((folder) => (folderId === undefined ? folder.isSystem : folder.id === folderId)) // 步骤 1
+  const contextLabel = currentFolder === undefined ? '收藏' : `收藏 · ${currentFolder.name}`
 
   useEffect(() => {
-    setReadingContext({ kind: 'feed', id: null, label: '稍后阅读' }) // 步骤 1 / Step 1
-  }, [setReadingContext])
+    setReadingContext({ kind: 'feed', id: null, label: contextLabel }) // 步骤 2 / Step 2
+  }, [contextLabel, setReadingContext])
 
-  function renderBody() {
-    if (collectionsQuery.isError) {
-      // 步骤 2 / Step 2
-      return <StatusView state="error" message="收藏加载失败。" onRetry={() => void collectionsQuery.refetch()} />
-    }
-    if (items.isError) {
-      return <StatusView state="error" message="收藏加载失败。" onRetry={() => void items.refetch()} />
-    }
-    if (collectionsQuery.isPending || items.isPending) return <StatusView state="loading" message="正在加载收藏…" />
+  async function handleCreate(draft: CollectionDraft) {
+    const created = await create.mutateAsync(draft) // 步骤 3 / Step 3
+    setCreating(false)
+    navigate(folderPath(created))
+    toastStore.getState().showToast(`已新建文件夹「${created.name}」`)
+  }
+
+  if (collectionsQuery.isError) {
     return (
-      <ArticleList
-        articles={items.data.map((item) => item.article)}
-        emptyMessage="还没有收藏。点击内容旁的 ◇ 即可加入。"
-      />
+      <section>
+        <PageHeading title="收藏" />
+        <StatusView state="error" message="收藏加载失败。" onRetry={() => void collectionsQuery.refetch()} />
+      </section>
     )
   }
+  if (folders === undefined) {
+    return (
+      <section>
+        <PageHeading title="收藏" />
+        <StatusView state="loading" message="正在加载收藏…" />
+      </section>
+    )
+  }
+  if (currentFolder === undefined) return <NotFoundPage />
 
   return (
     <section>
-      <PageHeading title="稍后阅读" />
-      {renderBody()}
+      <PageHeading title="收藏" />
+      <nav className={styles.folderBar} aria-label="收藏文件夹">
+        {folders.map((folder) => (
+          <NavLink
+            key={folder.id}
+            to={folderPath(folder)}
+            end
+            className={({ isActive }) => `${styles.folderTab} ${isActive ? styles.activeFolderTab : ''}`}
+            aria-label={`${folder.name}（${folder.itemCount} 篇）`}
+          >
+            {folder.name}
+            <span className={styles.count}>{folder.itemCount}</span>
+          </NavLink>
+        ))}
+        <button
+          type="button"
+          className={styles.newFolderButton}
+          aria-expanded={creating}
+          onClick={() => setCreating((current) => !current)}
+        >
+          <span aria-hidden="true">＋ </span>新建文件夹
+        </button>
+      </nav>
+
+      {creating && (
+        <CollectionForm
+          formId="collection-new"
+          label="新建文件夹"
+          initialDraft={emptyCollectionDraft()}
+          submitLabel="创建"
+          onSubmit={handleCreate}
+          onCancel={() => setCreating(false)}
+        />
+      )}
+
+      <FolderView key={currentFolder.id} folder={currentFolder} />
     </section>
   )
 }

@@ -1,6 +1,6 @@
 /**
  * 概览 / Overview
- * 页面集成测试 P1–P9：真实路由 + 全新 mock API，覆盖首页、内容类型、领域页、文章详情、稍后阅读、活动页、
+ * 页面集成测试 P1–P9：真实路由 + 全新 mock API，覆盖首页、内容类型、领域页、文章详情、收藏（稍后阅读）、活动页、
  * 404、"与 sig 深聊"与管理页入口（P9，2e-1；2e-2 起信息源子页显示表格）。
  * Page integration tests P1–P8 with the real router and a fresh mock API: home, content types,
  * domains, article detail, saved, events, 404 and "discuss with sig".
@@ -106,7 +106,7 @@ describe('pages', () => {
     await waitFor(() => expect(cards().length).toBeGreaterThan(0))
     const firstCardTitle = within(cards()[0]).getAllByRole('link')[0].textContent
     await user.click(within(cards()[0]).getByRole('button', { name: '收藏文章' }))
-    await user.click(screen.getByRole('link', { name: '稍后阅读' }))
+    await user.click(screen.getByRole('link', { name: '收藏' })) // 2f 起左栏入口叫"收藏" / renamed in 2f
 
     expect(await screen.findByText('开源协作如何把一个想法变成可靠的工具？')).toBeInTheDocument()
     await waitFor(() => expect(screen.getByText(firstCardTitle ?? '')).toBeInTheDocument())

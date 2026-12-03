@@ -7,8 +7,9 @@
  *
  * 包含 / Contents
  * - jsonResponse(body, status)、fakeFetch(respond)：构造响应与假 fetch。/ build responses and a fake fetch.
- * - HA1：全部 22 个方法（含 2e-1 领域管理 6 个、2e-2 信息源 4 个）的请求方法、网址、请求体（含 id 编码）。
- * - HA2：成功响应——JSON 原样返回、204 → undefined、202 与 200 都算成功。/ success handling.
+ * - HA1：全部 28 个方法（含 2e-1 领域管理 6 个、2e-2 信息源 4 个、2f 收藏夹 6 个）的请求方法、网址、请求体（含 id 编码）；
+ *   saveToCollection 不带备注时无请求体，带备注时为 {note}；文章所在文件夹的两个方法返回 collectionIds 数组。
+ * - HA2：成功响应——JSON 原样返回、204 → undefined、202 与 200 都算成功；文章所在文件夹取出 collectionIds（2f）。/ success handling.
  * - HA3：失败响应——404 / 409 / 500 / 非 JSON / 网络失败 / 超时 / 无法解析的成功响应。/ failure handling.
  */
 import { describe, expect, it, vi } from 'vitest'
@@ -134,6 +135,53 @@ const REQUEST_CASES: RequestCase[] = [
     path: `/api/collections/folder-1/items/${ENCODED_ID}`,
   },
   {
+    name: 'saveToCollection with a note',
+    call: (api) => api.saveToCollection('folder-1', SPECIAL_ID, '备注'),
+    method: 'PUT',
+    path: `/api/collections/folder-1/items/${ENCODED_ID}`,
+    body: { note: '备注' },
+  },
+  {
+    name: 'createCollection',
+    call: (api) => api.createCollection({ name: '研究', description: '' }),
+    method: 'POST',
+    path: '/api/collections',
+    body: { name: '研究', description: '' },
+  },
+  {
+    name: 'updateCollection',
+    call: (api) => api.updateCollection(SPECIAL_ID, { name: '研究资料' }),
+    method: 'PATCH',
+    path: `/api/collections/${ENCODED_ID}`,
+    body: { name: '研究资料' },
+  },
+  {
+    name: 'deleteCollection',
+    call: (api) => api.deleteCollection(SPECIAL_ID),
+    method: 'DELETE',
+    path: `/api/collections/${ENCODED_ID}`,
+  },
+  {
+    name: 'updateCollectionNote',
+    call: (api) => api.updateCollectionNote('folder-1', SPECIAL_ID, '备注'),
+    method: 'PATCH',
+    path: `/api/collections/folder-1/items/${ENCODED_ID}`,
+    body: { note: '备注' },
+  },
+  {
+    name: 'getArticleCollections',
+    call: (api) => api.getArticleCollections(SPECIAL_ID),
+    method: 'GET',
+    path: `/api/articles/${ENCODED_ID}/collections`,
+  },
+  {
+    name: 'setArticleCollections',
+    call: (api) => api.setArticleCollections(SPECIAL_ID, ['folder-1', 'folder-2']),
+    method: 'PUT',
+    path: `/api/articles/${ENCODED_ID}/collections`,
+    body: { collectionIds: ['folder-1', 'folder-2'] },
+  },
+  {
     name: 'removeFromCollection',
     call: (api) => api.removeFromCollection('folder-1', SPECIAL_ID),
     method: 'DELETE',
@@ -183,7 +231,7 @@ describe('httpApi requests', () => {
 })
 
 describe('httpApi success handling', () => {
-  it('HA2: returns JSON as-is, 204 as undefined, and accepts both 202 and 200 for refresh runs', async () => {
+  it('HA2: returns JSON as-is, 204 as undefined, 202 or 200 for refresh runs, and unwraps collectionIds', async () => {
     const domains = [{ id: 'd1', slug: 'ai', name: 'AI', mark: '✳', description: '', sortOrder: 10, archivedAt: null }]
     expect(await createHttpApi({ fetchImpl: fakeFetch(() => jsonResponse(domains)) }).getDomains()).toEqual(domains)
 
@@ -195,6 +243,10 @@ describe('httpApi success handling', () => {
       const api = createHttpApi({ fetchImpl: fakeFetch(() => jsonResponse(run, status)) })
       expect(await api.startRefresh('manual')).toEqual(run)
     }
+
+    const membership = fakeFetch(() => jsonResponse({ collectionIds: ['folder-1'] }))
+    expect(await createHttpApi({ fetchImpl: membership }).getArticleCollections('a')).toEqual(['folder-1'])
+    expect(await createHttpApi({ fetchImpl: membership }).setArticleCollections('a', ['folder-1'])).toEqual(['folder-1'])
   })
 })
 

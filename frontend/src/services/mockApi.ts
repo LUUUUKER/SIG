@@ -13,7 +13,8 @@
  * - createMockApi(options)：创建实例。/ build an instance.
  *   内部函数 / Internal: simulateLatency、failIfRequested、findArticle、findCollection、completeRefresh；
  *   2e-1 领域管理：activeDomains、findDomain、activeNameTaken、uniqueSlug、assertValidDraft、syncDomainRefs；
- *   2e-2 信息源：sortedSources、findSource、normalizeUrl、resolveDomainTags、assertValidSource。
+ *   2e-2 信息源：sortedSources、findSource、normalizeUrl、resolveDomainTags、assertValidSource；
+ *   2f 收藏夹：sortedCollections、collectionNameTaken、withItemCount、findItem。
  * - 领域（2e-1）：内存中可修改，模拟后端规则——启用领域不能重名（409）、slug 由名称生成且不变、新建排最后、
  *   归档后从 getDomains 与信息流中消失、恢复时名称被占用（409）、重排必须恰好是全部启用领域（422）。
  *   Domains are mutable in memory and mirror the backend rules (409 on duplicate active names, stable
@@ -22,10 +23,15 @@
  *   启用领域（422）；传了 domainIds 就整体替换；按名称排序；归档领域会解除信息源上的该标签；删除不存在 → 404。
  *   Sources mirror the backend: normalized-URL duplicates (409), tagging rules (422), full tag replacement,
  *   name order, archive drops tags, 404 when deleting a missing source.
+ * - 收藏夹（2f）：文件夹不能重名（409）；"稍后阅读"不能改名或删除（403 forbidden）；新建排最后；删除文件夹只删收藏关系；
+ *   收藏时给了备注才改备注；改备注时文章不在该文件夹 → 404；一次性设定所在文件夹时文件夹不存在 → 422、文章不存在 → 404，
+ *   已在的保留加入时间与备注。/ Collections mirror the backend: 409 duplicate names, 403 for the system folder,
+ *   appended folders, delete removes memberships only, set-membership keeps existing items.
  */
 
 import { pickHeadlines } from '../lib/headlines'
 import { isWithin24h } from '../lib/freshness'
+import { normalizeCollectionDraft, validateCollectionDraft, validateNote } from '../lib/collectionForms'
 import { normalizeDomainDraft, validateDomainDraft } from '../lib/manageForms'
 import { normalizeSourceDraft, validateSourceDraft } from '../lib/sourceForms'
 import type { SigApi } from './api'
@@ -36,6 +42,8 @@ import type {
   ChatReply,
   ChatRequest,
   Collection,
+  CollectionChanges,
+  CollectionDraft,
   CollectionItem,
   DomainChanges,
   DomainDraft,
@@ -61,6 +69,7 @@ const DUPLICATE_DOMAIN_NAME_MESSAGE = '已有同名的启用领域'
 const NON_SLUG_CHARACTERS = /[^a-z0-9]+/g
 const DUPLICATE_SOURCE_URL_MESSAGE = '已有使用该 url 的信息源'
 const UNTAGGED_SOURCE_MESSAGE = '信息源需要标为 general，或至少带一个领域标签'
+const DUPLICATE_COLLECTION_NAME_MESSAGE = '已有同名的收藏文件夹'
 
 interface StoredItem {
   collectionId: string
@@ -99,6 +108,11 @@ function validationError(message: string): ApiError {
   return new ApiError(message, { status: 422, code: 'validation_error' })
 }
 
+/** 403 不允许（与后端 code 一致）/ A 403 forbidden error, matching the backend code. */
+function forbiddenError(message: string): ApiError {
+  return new ApiError(message, { status: 403, code: 'forbidden' })
+}
+
 /** 按 sortOrder 升序 / Ascending sortOrder. */
 function bySortOrder(a: DomainInfo, b: DomainInfo): number {
   return a.sortOrder - b.sortOrder
@@ -122,6 +136,7 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
     { id: MOCK_SYSTEM_COLLECTION_ID, name: '稍后阅读', description: '', isSystem: true, sortOrder: 0 },
   ]
   const collectionItems: StoredItem[] = []
+  let collectionCounter = 0
   const refreshRuns = new Map<string, RefreshRun>()
   let activeRefreshRunId: string | null = null
   let refreshRunCounter = 0
@@ -254,6 +269,32 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
     const errors = validateSourceDraft(draft)
     if (errors.name || errors.url || errors.notes) throw validationError('请求参数不合法') // 步骤 1 / Step 1
     if (errors.tags) throw validationError(UNTAGGED_SOURCE_MESSAGE) // 步骤 2 / Step 2
+  }
+
+  /** 文件夹排序：系统文件夹在前，其余按 sortOrder、名称 / System folder first, then sortOrder and name. */
+  function sortedCollections(): Omit<Collection, 'itemCount'>[] {
+    return [...collections].sort(
+      (a, b) =>
+        Number(b.isSystem) - Number(a.isSystem) || a.sortOrder - b.sortOrder || a.name.localeCompare(b.name, 'en'),
+    )
+  }
+
+  /** 是否已有其他文件夹叫这个名字（与后端一样精确比较）/ Whether another folder uses the exact name. */
+  function collectionNameTaken(name: string, excludeId: string | null): boolean {
+    return collections.some((collection) => collection.name === name && collection.id !== excludeId)
+  }
+
+  /** 附上文章数 / Attach the item count. */
+  function withItemCount(collection: Omit<Collection, 'itemCount'>): Collection {
+    return {
+      ...collection,
+      itemCount: collectionItems.filter((item) => item.collectionId === collection.id).length,
+    }
+  }
+
+  /** 某文件夹里的某篇收藏 / The stored item for (folder, article), if any. */
+  function findItem(collectionId: string, articleId: string): StoredItem | undefined {
+    return collectionItems.find((item) => item.collectionId === collectionId && item.articleId === articleId)
   }
 
   /** 存储记录 → 接口对象（附文章）/ Stored item → API item with its article. */
@@ -514,10 +555,7 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
     async listCollections(): Promise<Collection[]> {
       await simulateLatency()
       failIfRequested('listCollections')
-      return collections.map((collection) => ({
-        ...collection,
-        itemCount: collectionItems.filter((item) => item.collectionId === collection.id).length,
-      }))
+      return sortedCollections().map(withItemCount)
     },
 
     async listCollectionItems(collectionId: string): Promise<CollectionItem[]> {
@@ -532,17 +570,24 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
 
     /**
      * 收藏（幂等）/ Save (idempotent).
-     * 步骤 / Steps: 1. 失败标记 → 抛错且不改状态。2. 文件夹与文章必须存在。3. 已收藏则保留原加入时间，否则新增。
+     * 步骤 / Steps
+     * 1. 失败标记 → 抛错且不改状态。/ Fail when requested.
+     * 2. 文件夹与文章必须存在；备注超长 → 422。/ Folder and article must exist; long note → 422.
+     * 3. 已收藏：保留原加入时间，给了备注才更新；否则新增（备注默认空）。/ Keep addedAt; insert otherwise.
      */
-    async saveToCollection(collectionId: string, articleId: string): Promise<CollectionItem> {
+    async saveToCollection(collectionId: string, articleId: string, note?: string): Promise<CollectionItem> {
       await simulateLatency()
       failIfRequested('saveToCollection') // 步骤 1 / Step 1
       findCollection(collectionId) // 步骤 2 / Step 2
       findArticle(articleId)
-      let stored = collectionItems.find((item) => item.collectionId === collectionId && item.articleId === articleId)
+      if (note !== undefined && validateNote(note) !== null) throw validationError('请求参数不合法')
+      let stored = findItem(collectionId, articleId)
       if (stored === undefined) {
-        stored = { collectionId, articleId, addedAt: now().toISOString(), note: '' } // 步骤 3 / Step 3
+        // 步骤 3 / Step 3
+        stored = { collectionId, articleId, addedAt: now().toISOString(), note: note?.trim() ?? '' }
         collectionItems.push(stored)
+      } else if (note !== undefined) {
+        stored.note = note.trim()
       }
       return toCollectionItem(stored)
     },
@@ -554,6 +599,113 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
       findCollection(collectionId)
       const index = collectionItems.findIndex((item) => item.collectionId === collectionId && item.articleId === articleId)
       if (index !== -1) collectionItems.splice(index, 1)
+    },
+
+    /**
+     * 新建文件夹 / Create a folder.
+     * 步骤 / Steps: 1. 校验（422）。2. 重名 → 409。3. 排在最后（sortOrder = 最大值 + 10），文章数 0。
+     */
+    async createCollection(draft: CollectionDraft): Promise<Collection> {
+      await simulateLatency()
+      failIfRequested('createCollection')
+      if (Object.keys(validateCollectionDraft(draft)).length > 0) throw validationError('请求参数不合法') // 步骤 1
+      const normalized = normalizeCollectionDraft(draft)
+      if (collectionNameTaken(normalized.name, null)) throw conflictError(DUPLICATE_COLLECTION_NAME_MESSAGE) // 步骤 2
+      collectionCounter += 1
+      const maxSortOrder = Math.max(0, ...collections.map((collection) => collection.sortOrder))
+      const created = {
+        id: `mock-collection-${collectionCounter}`, // 步骤 3 / Step 3
+        name: normalized.name,
+        description: normalized.description,
+        isSystem: false,
+        sortOrder: maxSortOrder + SORT_ORDER_STEP,
+      }
+      collections.push(created)
+      return withItemCount(created)
+    },
+
+    /**
+     * 修改文件夹 / Update a folder.
+     * 步骤 / Steps
+     * 1. 找到文件夹（404）；合并后校验（422）。/ Find it; validate the merged values.
+     * 2. 改名时：系统文件夹 → 403；重名 → 409。/ On rename: system → 403; duplicate → 409.
+     * 3. 写入整理后的值。/ Apply the trimmed values.
+     */
+    async updateCollection(collectionId: string, changes: CollectionChanges): Promise<Collection> {
+      await simulateLatency()
+      failIfRequested('updateCollection')
+      const collection = findCollection(collectionId) // 步骤 1 / Step 1
+      const merged = normalizeCollectionDraft({ name: collection.name, description: collection.description, ...changes })
+      if (Object.keys(validateCollectionDraft(merged)).length > 0) throw validationError('请求参数不合法')
+      if (merged.name !== collection.name) {
+        if (collection.isSystem) throw forbiddenError('「稍后阅读」不能改名') // 步骤 2 / Step 2
+        if (collectionNameTaken(merged.name, collection.id)) throw conflictError(DUPLICATE_COLLECTION_NAME_MESSAGE)
+      }
+      collection.name = merged.name // 步骤 3 / Step 3
+      collection.description = merged.description
+      return withItemCount(collection)
+    },
+
+    /** 删除文件夹：系统文件夹 → 403；只删收藏关系，文章保留。/ Delete a folder; memberships only. */
+    async deleteCollection(collectionId: string): Promise<void> {
+      await simulateLatency()
+      failIfRequested('deleteCollection')
+      const collection = findCollection(collectionId)
+      if (collection.isSystem) throw forbiddenError('「稍后阅读」不能删除')
+      collections.splice(collections.indexOf(collection), 1)
+      for (let index = collectionItems.length - 1; index >= 0; index -= 1) {
+        if (collectionItems[index].collectionId === collectionId) collectionItems.splice(index, 1)
+      }
+    },
+
+    /** 修改备注：文件夹或收藏不存在 → 404；超长 → 422。/ Update a note; 404 if missing, 422 if too long. */
+    async updateCollectionNote(collectionId: string, articleId: string, note: string): Promise<CollectionItem> {
+      await simulateLatency()
+      failIfRequested('updateCollectionNote')
+      findCollection(collectionId)
+      const stored = findItem(collectionId, articleId)
+      if (stored === undefined) throw new NotFoundError(`该文件夹中没有这篇文章：${articleId}`)
+      if (validateNote(note) !== null) throw validationError('请求参数不合法')
+      stored.note = note.trim()
+      return toCollectionItem(stored)
+    },
+
+    /** 文章所在的文件夹（按文件夹顺序）；文章不存在 → 404。/ Folder ids containing the article. */
+    async getArticleCollections(articleId: string): Promise<string[]> {
+      await simulateLatency()
+      failIfRequested('getArticleCollections')
+      findArticle(articleId)
+      return sortedCollections()
+        .filter((collection) => findItem(collection.id, articleId) !== undefined)
+        .map((collection) => collection.id)
+    },
+
+    /**
+     * 一次性设定文章所在文件夹 / Set all folders of an article.
+     * 步骤 / Steps
+     * 1. 文章必须存在（404）；去重后的文件夹都必须存在（否则 422）。/ Validate article and folders.
+     * 2. 移出不在目标里的；加入新的；已在的不动（保留加入时间与备注）。/ Remove, add, keep.
+     * 3. 返回当前所在文件夹。/ Return the resulting folder ids.
+     */
+    async setArticleCollections(articleId: string, collectionIds: string[]): Promise<string[]> {
+      await simulateLatency()
+      failIfRequested('setArticleCollections')
+      findArticle(articleId) // 步骤 1 / Step 1
+      const targetIds = [...new Set(collectionIds)]
+      const missing = targetIds.filter((id) => !collections.some((collection) => collection.id === id))
+      if (missing.length > 0) throw validationError(`收藏文件夹不存在：${missing.join(', ')}`)
+      for (let index = collectionItems.length - 1; index >= 0; index -= 1) {
+        const item = collectionItems[index] // 步骤 2 / Step 2
+        if (item.articleId === articleId && !targetIds.includes(item.collectionId)) collectionItems.splice(index, 1)
+      }
+      for (const collectionId of targetIds) {
+        if (findItem(collectionId, articleId) === undefined) {
+          collectionItems.push({ collectionId, articleId, addedAt: now().toISOString(), note: '' })
+        }
+      }
+      return sortedCollections() // 步骤 3 / Step 3
+        .filter((collection) => targetIds.includes(collection.id))
+        .map((collection) => collection.id)
     },
 
     /**

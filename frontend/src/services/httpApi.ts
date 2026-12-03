@@ -12,6 +12,9 @@
  *   2e-1 新增领域管理：GET /api/domains?includeArchived=true、POST /api/domains、PATCH / DELETE /api/domains/:id、
  *   POST /api/domains/:id/restore、PUT /api/domains/order {ids}。
  *   2e-2 新增信息源：GET / POST /api/sources、PATCH / DELETE /api/sources/:id。
+ *   2f 新增收藏夹：POST /api/collections、PATCH / DELETE /api/collections/:id、
+ *   PATCH /api/collections/:id/items/:articleId {note}、GET / PUT /api/articles/:id/collections {collectionIds}；
+ *   PUT .../items/:articleId 在给了备注时带 {note}。
  * - 内部 / Internal
  *   - segment(id)：路径片段编码。/ encode a path segment.
  *   - toApiError(response)：失败响应 → NotFoundError / ApiError。/ failed response → error.
@@ -36,6 +39,11 @@ export const DEFAULT_TIMEOUT_MS = 20_000
 export const NETWORK_ERROR_MESSAGE = '无法连接服务器，请确认后端已启动'
 export const TIMEOUT_ERROR_MESSAGE = '请求超时，请重试'
 export const INVALID_RESPONSE_MESSAGE = '服务器返回了无法识别的数据'
+
+/** 后端 /api/articles/:id/collections 的返回体 / Response body of the article-collections endpoint. */
+interface ArticleCollections {
+  collectionIds: string[]
+}
 
 export interface HttpApiOptions {
   /** 网址前缀，默认 ''（同源，走 Vite 代理）。/ URL prefix, '' by default (same origin via the proxy). */
@@ -146,10 +154,27 @@ export function createHttpApi(options: HttpApiOptions = {}): SigApi {
     listCollections: () => request<Collection[]>('GET', '/api/collections'),
     listCollectionItems: (collectionId) =>
       request<CollectionItem[]>('GET', `/api/collections/${segment(collectionId)}/items`),
-    saveToCollection: (collectionId, articleId) =>
-      request<CollectionItem>('PUT', `/api/collections/${segment(collectionId)}/items/${segment(articleId)}`),
+    saveToCollection: (collectionId, articleId, note) =>
+      request<CollectionItem>(
+        'PUT',
+        `/api/collections/${segment(collectionId)}/items/${segment(articleId)}`,
+        note === undefined ? undefined : { note },
+      ),
     removeFromCollection: (collectionId, articleId) =>
       request<void>('DELETE', `/api/collections/${segment(collectionId)}/items/${segment(articleId)}`),
+    createCollection: (draft) => request<Collection>('POST', '/api/collections', draft),
+    updateCollection: (collectionId, changes) =>
+      request<Collection>('PATCH', `/api/collections/${segment(collectionId)}`, changes),
+    deleteCollection: (collectionId) => request<void>('DELETE', `/api/collections/${segment(collectionId)}`),
+    updateCollectionNote: (collectionId, articleId, note) =>
+      request<CollectionItem>('PATCH', `/api/collections/${segment(collectionId)}/items/${segment(articleId)}`, {
+        note,
+      }),
+    getArticleCollections: async (articleId) =>
+      (await request<ArticleCollections>('GET', `/api/articles/${segment(articleId)}/collections`)).collectionIds,
+    setArticleCollections: async (articleId, collectionIds) =>
+      (await request<ArticleCollections>('PUT', `/api/articles/${segment(articleId)}/collections`, { collectionIds }))
+        .collectionIds,
     startRefresh: (trigger) => request<RefreshRun>('POST', '/api/refresh-runs', { trigger }),
     getRefreshStatus: (runId) => request<RefreshRun>('GET', `/api/refresh-runs/${segment(runId)}`),
     searchEvents: (query) => request<EventSearchResult>('POST', '/api/events/search', query),

@@ -5,15 +5,16 @@
  * for reuse and so fast refresh keeps working.
  *
  * 包含 / Contents
- * - PERSONAL_LINKS：为你精选、稍后阅读、近期活动、信息源与领域（2e-1）。/ personal entries.
- *   只有"为你精选"（/）要求完全匹配才高亮；其余在子路径下也高亮（如 /manage/domains）。
+ * - PERSONAL_LINKS：为你精选、收藏（2f 由"稍后阅读"改名，"稍后阅读"成为其中的系统文件夹）、近期活动、
+ *   信息源与领域（2e-1）。/ personal entries.
+ *   只有"为你精选"（/）要求完全匹配才高亮；其余在子路径下也高亮（如 /manage/domains、/saved/:folderId）。
  * - domainPath(domainSlug, contentType)：生成领域链接（slug + 类型代码）。/ build a domain link.
  */
 import { DEFAULT_CONTENT_TYPE, type ContentTypeCode } from '../../lib/contentTypes'
 
 export const PERSONAL_LINKS = [
   { to: '/', label: '为你精选', mark: '◉' },
-  { to: '/saved', label: '稍后阅读', mark: '◇' },
+  { to: '/saved', label: '收藏', mark: '◇' },
   { to: '/events', label: '近期活动', mark: '↗' },
   { to: '/manage', label: '信息源与领域', mark: '▦' },
 ] as const

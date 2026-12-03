@@ -1,0 +1,54 @@
+/*
+ * 概览 / Overview
+ * 通用弹窗样式（2f）：半透明遮罩铺满视口（层级在页眉之上、提示条之下），面板居中、浮雕卡片质感，
+ * 高度超出时面板内部滚动；≤600px 时面板几乎占满宽度。
+ * Modal styles: a full-viewport backdrop (above the header, below toasts) and a centred raised panel that
+ * scrolls internally when tall; nearly full width at ≤600px.
+ */
+
+.backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 35;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: color-mix(in srgb, var(--bg) 55%, transparent);
+  backdrop-filter: blur(3px);
+}
+
+.panel {
+  width: min(440px, 100%);
+  max-height: min(640px, calc(100vh - 48px));
+  overflow-y: auto;
+  padding: 20px 22px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--raised);
+  background-color: var(--panel);
+  box-shadow:
+    var(--lift),
+    inset 1px 1px 0 var(--highlight);
+  color: var(--text);
+}
+
+.panel:focus {
+  outline: none;
+}
+
+.title {
+  margin: 0 0 14px;
+  font-family: var(--display);
+  font-size: 18px;
+  font-weight: 600;
+}
+
+@media (max-width: 600px) {
+  .backdrop {
+    padding: 12px;
+  }
+
+  .panel {
+    padding: 16px;
+  }
+}

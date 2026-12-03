@@ -1,6 +1,7 @@
 /**
  * 概览 / Overview
- * 文章卡片测试 C10：字段齐全；标题进入详情；来源在新标签页打开并带安全属性；标记；收藏状态与名称；深聊回调。
+ * 文章卡片测试 C10：字段齐全；标题进入详情；来源在新标签页打开并带安全属性；标记；收藏状态与名称；深聊回调；
+ * "收藏到…"回调与附加区（2f）。
  * Test C10: all fields, title links to detail, source opens safely in a new tab, badge, save state
  * and name, discuss callback.
  */
@@ -18,6 +19,7 @@ describe('ArticleCard', () => {
     const user = userEvent.setup()
     const onToggleSave = vi.fn()
     const onDiscuss = vi.fn()
+    const onPickCollections = vi.fn()
     const renderCard = (saved: boolean) => (
       <MemoryRouter>
         <ArticleCard
@@ -27,6 +29,8 @@ describe('ArticleCard', () => {
           saved={saved}
           onToggleSave={onToggleSave}
           onDiscuss={onDiscuss}
+          onPickCollections={onPickCollections}
+          extra={<p>附加区</p>}
         />
       </MemoryRouter>
     )
@@ -55,5 +59,9 @@ describe('ArticleCard', () => {
 
     await user.click(screen.getByRole('button', { name: '与 sig 深聊 →' }))
     expect(onDiscuss).toHaveBeenCalledWith(ARTICLE)
+
+    await user.click(screen.getByRole('button', { name: '收藏到…' }))
+    expect(onPickCollections).toHaveBeenCalledWith(ARTICLE)
+    expect(screen.getByText('附加区')).toBeInTheDocument()
   })
 })

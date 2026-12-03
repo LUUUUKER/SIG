@@ -21,12 +21,20 @@
  *   change can affect. No optimistic updates; toasts live in the feature layer.
  * - useSources()、useSourceMutations()（2e-2）：信息源列表与新建 / 修改 / 删除；成功后刷新信息源列表。
  *   Source list and create / update / delete; refresh the list on success.
- * - 内部 / Internal: invalidateDomainData(queryClient)（2e-2 起也刷新信息源：归档会解除标签）。
+ * - useArticleCollections(id)、useSetArticleCollections()、useCollectionMutations()、useCollectionItemMutations()（2f）：
+ *   文章所在文件夹（null 时不请求）、"收藏到…"一次设定、文件夹新建 / 修改 / 删除、备注修改与移出 / 撤销移出。
+ *   成功后刷新文件夹列表、所有文件夹的文章、所有"文章所在文件夹"；不做乐观更新，提示条由界面层负责。
+ *   Article memberships, set-membership, folder CRUD, note edits and remove / undo; refresh all collection
+ *   data on success, no optimistic updates.
+ * - 内部 / Internal: invalidateDomainData(queryClient)（2e-2 起也刷新信息源：归档会解除标签）、
+ *   invalidateCollectionData(queryClient)（2f）。
  */
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { useApi } from './apiContext'
 import type {
   Article,
+  CollectionChanges,
+  CollectionDraft,
   CollectionItem,
   DomainChanges,
   DomainDraft,
@@ -47,6 +55,7 @@ export const queryKeys = {
   analysis: (articleId: string) => ['analysis', articleId] as const,
   collections: ['collections'] as const,
   collectionItems: (collectionId: string | null) => ['collectionItems', collectionId] as const,
+  articleCollections: (articleId: string | null) => ['articleCollections', articleId] as const,
   refreshRun: (runId: string | null) => ['refreshRun', runId] as const,
   events: (query: EventQuery | null) => ['events', query] as const,
 }
@@ -172,7 +181,7 @@ interface ToggleCollectionItemVariables {
  *    Pause that folder's fetches, snapshot it, and apply the target state immediately.
  * 2. mutationFn：saved 为 true 调 saveToCollection，否则 removeFromCollection。
  * 3. onError：恢复旧列表。/ Restore the snapshot.
- * 4. onSettled：触发重新获取该文件夹与文件夹列表（数量会变），但不等待——否则调用方的提示条会被推迟。
+ * 4. onSettled：触发重新获取该文件夹、文件夹列表（数量会变）与这篇文章所在文件夹（2f），但不等待——否则调用方的提示条会被推迟。
  *    Refetch the folder and the folder list without awaiting, so the caller's toasts are not delayed.
  */
 export function useToggleCollectionItem() {
@@ -197,11 +206,117 @@ export function useToggleCollectionItem() {
     onError: (_error, { collectionId }, context) => {
       queryClient.setQueryData(queryKeys.collectionItems(collectionId), context?.previousItems) // 步骤 3 / Step 3
     },
-    onSettled: (_result, _error, { collectionId }) => {
+    onSettled: (_result, _error, { collectionId, article }) => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.collectionItems(collectionId) }) // 步骤 4 / Step 4
       void queryClient.invalidateQueries({ queryKey: queryKeys.collections })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.articleCollections(article.id) })
     },
   })
+}
+
+/**
+ * 刷新收藏相关数据 / Refresh all collection data.
+ * 文件夹列表（数量）、所有文件夹的文章、所有"文章所在文件夹"；不等待完成。/ Not awaited.
+ */
+function invalidateCollectionData(queryClient: QueryClient): void {
+  for (const queryKey of [queryKeys.collections, ['collectionItems'], ['articleCollections']]) {
+    void queryClient.invalidateQueries({ queryKey })
+  }
+}
+
+/** 文章所在的文件夹 ID；articleId 为 null 时不请求 / Folder ids of an article; disabled when null. */
+export function useArticleCollections(articleId: string | null) {
+  const api = useApi()
+  return useQuery({
+    queryKey: queryKeys.articleCollections(articleId),
+    queryFn: () => api.getArticleCollections(articleId as string),
+    enabled: articleId !== null,
+    staleTime: 0,
+  })
+}
+
+interface SetArticleCollectionsVariables {
+  articleId: string
+  collectionIds: string[]
+}
+
+/**
+ * "收藏到…"：一次设定文章所在文件夹 / Set an article's folders at once.
+ * 调用 / Usage: mutateAsync({ articleId, collectionIds })；成功后刷新收藏相关数据（◆ 与篇数随之更新）。
+ */
+export function useSetArticleCollections() {
+  const api = useApi()
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ articleId, collectionIds }: SetArticleCollectionsVariables) =>
+      api.setArticleCollections(articleId, collectionIds),
+    onSuccess: () => invalidateCollectionData(queryClient),
+  })
+}
+
+interface UpdateCollectionVariables {
+  collectionId: string
+  changes: CollectionChanges
+}
+
+/**
+ * 文件夹管理操作 / Folder mutations.
+ * 输出 / Output: { create, update, remove }，均为 useMutation；成功后刷新收藏相关数据。
+ * 调用 / Usage: create.mutateAsync(draft)、update.mutateAsync({ collectionId, changes })、remove.mutate(id)。
+ */
+export function useCollectionMutations() {
+  const api = useApi()
+  const queryClient = useQueryClient()
+  const onSuccess = () => invalidateCollectionData(queryClient)
+
+  return {
+    create: useMutation({ mutationFn: (draft: CollectionDraft) => api.createCollection(draft), onSuccess }),
+    update: useMutation({
+      mutationFn: ({ collectionId, changes }: UpdateCollectionVariables) => api.updateCollection(collectionId, changes),
+      onSuccess,
+    }),
+    remove: useMutation({ mutationFn: (collectionId: string) => api.deleteCollection(collectionId), onSuccess }),
+  }
+}
+
+interface CollectionItemVariables {
+  collectionId: string
+  articleId: string
+}
+
+interface CollectionItemNoteVariables extends CollectionItemVariables {
+  note: string
+}
+
+/**
+ * 文件夹内单篇收藏的操作 / Mutations on one saved item.
+ * 输出 / Output: { updateNote, remove, restore }，均为 useMutation；成功后刷新收藏相关数据。
+ * - updateNote.mutateAsync({ collectionId, articleId, note })：改备注。/ edit the note.
+ * - remove.mutate({ collectionId, articleId })：移出该文件夹。/ remove from the folder.
+ * - restore.mutate({ collectionId, articleId, note })：撤销移出，重新加入并带回备注。/ undo a removal.
+ */
+export function useCollectionItemMutations() {
+  const api = useApi()
+  const queryClient = useQueryClient()
+  const onSuccess = () => invalidateCollectionData(queryClient)
+
+  return {
+    updateNote: useMutation({
+      mutationFn: ({ collectionId, articleId, note }: CollectionItemNoteVariables) =>
+        api.updateCollectionNote(collectionId, articleId, note),
+      onSuccess,
+    }),
+    remove: useMutation({
+      mutationFn: ({ collectionId, articleId }: CollectionItemVariables) =>
+        api.removeFromCollection(collectionId, articleId),
+      onSuccess,
+    }),
+    restore: useMutation({
+      mutationFn: ({ collectionId, articleId, note }: CollectionItemNoteVariables) =>
+        api.saveToCollection(collectionId, articleId, note),
+      onSuccess,
+    }),
+  }
 }
 
 /** 全部信息源 / All sources. */

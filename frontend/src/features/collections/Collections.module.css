@@ -1,0 +1,145 @@
+/*
+ * 概览 / Overview
+ * "收藏到…"选择器样式（2f）：文章标题、文件夹勾选列表（右侧篇数）、新建文件夹输入行、错误说明、底部按钮。
+ * 输入框沿用管理页的内凹输入，主按钮沿用实心按钮。
+ * Save-to picker styles: article title, folder checkboxes with counts, the new-folder row, errors and
+ * actions. Inputs reuse the inset style and the primary button the filled style.
+ */
+
+.picker {
+  display: grid;
+  gap: 14px;
+}
+
+.pickerArticle {
+  margin: -6px 0 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--muted);
+}
+
+.folderChoices {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 6px 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  min-width: 0;
+}
+
+.folderChoice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 7px 2px;
+}
+
+.folderChoice label {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.folderChoice input {
+  flex: none;
+  accent-color: var(--accent);
+}
+
+.count {
+  flex: none;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.newFolder {
+  display: grid;
+  gap: 7px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.newFolderRow {
+  display: flex;
+  gap: 8px;
+}
+
+.newFolderRow input {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 9px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--bg);
+  box-shadow: var(--inset);
+  color: var(--text);
+  font: 13px var(--body);
+}
+
+.newFolderRow input:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.newFolderRow input[aria-invalid='true'] {
+  border-color: var(--accent);
+}
+
+.fieldError,
+.formError {
+  font-size: 11px;
+  color: var(--accent);
+}
+
+.formError {
+  margin: 0;
+  padding: 9px 11px;
+  border-radius: 7px;
+  background: var(--bg);
+  box-shadow: var(--inset);
+  font-size: 12px;
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.primaryButton {
+  padding: 9px 18px;
+  border: 1px solid var(--fill-border);
+  border-radius: 8px;
+  background: var(--fill-bg);
+  box-shadow: var(--fill-shadow);
+  color: var(--fill-text);
+  font-size: 12px;
+}
+
+.secondaryButton {
+  flex: none;
+  padding: 8px 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font-size: 12px;
+  color: var(--accent);
+}
+
+.textButton {
+  padding: 4px 6px;
+  border-radius: 6px;
+  font-size: 12px;
+  color: var(--accent);
+}
+
+.primaryButton:disabled,
+.secondaryButton:disabled,
+.textButton:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
