@@ -1,7 +1,7 @@
 /**
  * 概览 / Overview
  * 对话会话测试 S7–S17：发送规则、冻结上下文、状态与重试、防重复、会话创建、LRU、切换、删除、
- * 回复归属、持久化与中断恢复。
+ * 回复归属、持久化与中断恢复；S27–S28（3b）：发送时冻结历史、重试沿用同一历史、回复的引用与演示数据标记写进消息。
  * Tests S7–S17: send rules, frozen context, status & retry, duplicate guard, session creation, LRU,
  * switching, deletion, reply ownership, persistence and interrupted-reply recovery.
  *
@@ -12,7 +12,7 @@
  * - makeStore()：用内存存储、假时钟、顺序 ID 创建 store。/ store with memory storage, fake clock, sequential ids.
  */
 import { describe, expect, it, vi } from 'vitest'
-import type { ChatReply, ChatRequest, ContextRef } from '../services/types'
+import type { ChatCitation, ChatReply, ChatRequest, ContextRef } from '../services/types'
 import {
   INTERRUPTED_REPLY_MESSAGE,
   createChatSessionStore,
@@ -43,13 +43,23 @@ function createControllableChatApi() {
   return {
     api: { sendChat },
     pendingReplies,
-    reply: (index: number, content = `回复 ${index}`) => pendingReplies[index].resolve({ content, isDemo: true }),
+    reply: (index: number, content = `回复 ${index}`, extra: Partial<ChatReply> = {}) =>
+      pendingReplies[index].resolve({ content, isDemo: true, usesDemoContent: false, citations: [], ...extra }),
     fail: (index: number) => pendingReplies[index].reject(new Error('网络错误')),
   }
 }
 
 function createAutoReplyApi() {
-  return { sendChat: vi.fn(async (request: ChatRequest) => ({ content: `回复：${request.text}`, isDemo: true })) }
+  return {
+    sendChat: vi.fn(
+      async (request: ChatRequest): Promise<ChatReply> => ({
+        content: `回复：${request.text}`,
+        isDemo: true,
+        usesDemoContent: false,
+        citations: [],
+      }),
+    ),
+  }
 }
 
 function createClock() {
@@ -138,7 +148,7 @@ describe('sendMessage', () => {
 
     const retrying = store.getState().retry(failed.id)
     expect(selectActiveSession(store.getState())!.status).toBe('replying')
-    expect(chat.pendingReplies[1].request).toEqual({ text: '问题', contextRef: ARTICLE_A })
+    expect(chat.pendingReplies[1].request).toEqual({ text: '问题', contextRef: ARTICLE_A, history: [] })
     chat.reply(1)
     await retrying
 
@@ -158,6 +168,60 @@ describe('sendMessage', () => {
     expect(selectActiveSession(store.getState())!.messages).toHaveLength(1)
     chat.reply(0)
     await firstSend
+  })
+})
+
+describe('history and citations (3b)', () => {
+  const CITATION: ChatCitation = { index: 1, articleId: 'article-a', title: '文章 A', url: 'https://example.com/a' }
+
+  it('S27: sends the earlier messages as history, skipping demo replies, and stores citations on the reply', async () => {
+    const chat = createControllableChatApi()
+    const { store } = makeStore({ api: chat.api })
+
+    const firstSend = store.getState().sendMessage('第一问', ARTICLE_A)
+    expect(chat.pendingReplies[0].request.history).toEqual([])
+    chat.reply(0, '演示回复') // isDemo: true → 不进入历史 / skipped in history
+    await firstSend
+
+    const secondSend = store.getState().sendMessage('第二问', ARTICLE_A)
+    expect(chat.pendingReplies[1].request.history).toEqual([{ role: 'user', content: '第一问' }])
+    chat.reply(1, '真实回复 [1]', { isDemo: false, usesDemoContent: true, citations: [CITATION] })
+    await secondSend
+
+    const thirdSend = store.getState().sendMessage('第三问', ARTICLE_B)
+    expect(chat.pendingReplies[2].request.history).toEqual([
+      { role: 'user', content: '第一问' },
+      { role: 'user', content: '第二问' },
+      { role: 'assistant', content: '真实回复 [1]' },
+    ])
+    chat.reply(2)
+    await thirdSend
+
+    const reply = selectActiveSession(store.getState())!.messages[3]
+    expect(reply).toMatchObject({ role: 'assistant', isDemo: false, usesDemoContent: true, citations: [CITATION] })
+  })
+
+  it('S28: retry resends the history frozen at send time', async () => {
+    const chat = createControllableChatApi()
+    const { store } = makeStore({ api: chat.api })
+    const firstSend = store.getState().sendMessage('第一问', ARTICLE_A)
+    chat.reply(0, '回答一', { isDemo: false })
+    await firstSend
+
+    const failing = store.getState().sendMessage('第二问', ARTICLE_A)
+    chat.fail(1)
+    await failing
+    const session = selectActiveSession(store.getState())!
+    const retrying = store.getState().retry(session.id)
+    chat.reply(2)
+    await retrying
+
+    const frozenHistory = [
+      { role: 'user', content: '第一问' },
+      { role: 'assistant', content: '回答一' },
+    ]
+    expect(chat.pendingReplies[1].request.history).toEqual(frozenHistory)
+    expect(chat.pendingReplies[2].request).toEqual({ text: '第二问', contextRef: ARTICLE_A, history: frozenHistory })
   })
 })
 

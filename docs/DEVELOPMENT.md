@@ -2,7 +2,7 @@
 
 > 维护规则：开发命令、端口、启动方式有任何变化，都要同步更新本文件。
 >
-> 最近更新：2026-12-03 · 阶段 3a：新增迁移 `0002`（拉代码后跑 `alembic upgrade head`）、大模型配置（`.env` 中的 `OPENAI_*`，可不填）与月度用量命令。此前 · 阶段 2d-2：`pnpm dev` 改连真实后端（需先启动后端）；演示数据模式与集成测试命令；e2e 端口 5175 / 5174 / 8002。
+> 最近更新：2026-12-03 · 阶段 3b：填了 OpenAI key 后 sig 对话调用真实模型（说明见第 2 节）。此前 · 阶段 3a：新增迁移 `0002`（拉代码后跑 `alembic upgrade head`）、大模型配置（`.env` 中的 `OPENAI_*`，可不填）与月度用量命令。此前 · 阶段 2d-2：`pnpm dev` 改连真实后端（需先启动后端）；演示数据模式与集成测试命令；e2e 端口 5175 / 5174 / 8002。
 
 ## 1. 概览
 
@@ -28,6 +28,8 @@ brew install uv pnpm node
 cp .env.example .env
 #    可选（阶段 3 起）：在 OpenAI 后台自行创建 API key，填入 .env 的 OPENAI_API_KEY，并按当时定价选 OPENAI_MODEL。
 #    不填也能开发：sig 对话保持演示回复；自动化测试从不联网。
+#    填了以后（3b 起）sig 对话会真实调用 OpenAI、按 token 计费；用 python -m app.scripts.llm_usage 查用量。
+#    改了 .env 要重启后端才生效。集成测试（pnpm test:integration）启动的后端会清空 key，始终是演示回复。
 
 # 3. 安装依赖
 cd backend && uv sync && cd ..

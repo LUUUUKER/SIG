@@ -11,7 +11,8 @@
  * - Feed：一次取回的信息流（上次更新时间、文章、头版）。/ the feed snapshot.
  * - RefreshRun：一次后台更新的状态。/ one background refresh.
  * - EventSearchResult：活动搜索结果（阶段 1 恒为"尚未接入"）。/ event search result.
- * - ContextRef、ChatMessage、ChatRequest、ChatReply：对话相关。/ chat objects.
+ * - ContextRef、ChatMessage、ChatRequest、ChatReply：对话相关；ChatHistoryMessage、ChatCitation（3b）：
+ *   随请求发送的历史消息、回复中的引用。/ chat objects; history and citations (3b).
  * - SourceInfo、SourceDomainTag（2e-2）：信息源总表的一行及其领域标签（Source 已用于文章的原文链接）。
  *   A row of the source registry and its domain tags (`Source` already names an article's link).
  * - 重新导出 ContentTypeCode、EventQuery、DomainDraft、DomainChanges（2e-1）、SourceKind、SourceDraft、
@@ -166,6 +167,16 @@ export interface ContextRef {
 
 export type ChatRole = 'user' | 'assistant'
 
+/** 回复中的一条引用（3b）/ One citation in a reply (3b). */
+export interface ChatCitation {
+  /** 材料编号，对应正文中的 [n]。/ Material number, matching [n] in the text. */
+  index: number
+  articleId: string
+  title: string
+  /** 第一条原文链接；没有时为 null。/ First original link, or null. */
+  url: string | null
+}
+
 export interface ChatMessage {
   id: string
   role: ChatRole
@@ -173,14 +184,29 @@ export interface ChatMessage {
   contextRef: ContextRef
   createdAt: string
   isDemo: boolean
+  /** 3b 起的回复才有；旧会话里的消息没有此字段。/ Present on replies since 3b; missing on older saved ones. */
+  citations?: ChatCitation[]
+  /** 回复所依据的材料里有演示文章（3b）。/ The reply drew on demo articles (3b). */
+  usesDemoContent?: boolean
+}
+
+/** 随请求发送的一条历史消息（3b）/ One history message sent with a request (3b). */
+export interface ChatHistoryMessage {
+  role: ChatRole
+  content: string
 }
 
 export interface ChatRequest {
   text: string
   contextRef: ContextRef
+  /** 本会话最近的消息（不含本条，最多 10 条）；省略视为空。/ Recent messages, excluding this one (≤ 10). */
+  history?: ChatHistoryMessage[]
 }
 
 export interface ChatReply {
   content: string
+  /** 预设的演示回复（未连接模型）。/ A preset demo reply (no model connected). */
   isDemo: boolean
+  usesDemoContent: boolean
+  citations: ChatCitation[]
 }

@@ -1,7 +1,8 @@
 /**
  * 概览 / Overview
  * 对话会话状态：多会话 + LRU 历史（最多 10 个），发送、重试、新对话、切换、删除。
- * 关键规则：发送时冻结"会话 ID + 阅读上下文"，回复永远写回发出时的那个会话、关联发出时的那篇文章。
+ * 关键规则：发送时冻结"会话 ID + 阅读上下文 + 历史"，回复永远写回发出时的那个会话、关联发出时的那篇文章；
+ * 重试沿用同一份历史（3b）。回复中的引用与"基于演示数据"标记随消息保存（3b）。
  * Chat session state: multiple sessions with LRU history (max 10), plus send, retry, new, switch, delete.
  * Key rule: each send freezes its session id and reading context, so the reply always lands in the
  * session it was sent from and stays tied to the article that was open at that moment.
@@ -18,8 +19,9 @@
 import { useStore } from 'zustand'
 import { createJSONStorage, persist, type StateStorage } from 'zustand/middleware'
 import { createStore } from 'zustand/vanilla'
+import { buildChatHistory } from '../lib/chatHistory'
 import { api as defaultApi, type SigApi } from '../services/api'
-import type { ChatMessage, ContextRef } from '../services/types'
+import type { ChatHistoryMessage, ChatMessage, ContextRef } from '../services/types'
 import { browserStorage } from './storage'
 
 export const MAX_CHAT_SESSIONS = 10
@@ -32,6 +34,8 @@ export type SessionStatus = 'idle' | 'replying' | 'error'
 export interface PendingChatRequest {
   text: string
   contextRef: ContextRef
+  /** 发送时冻结的历史（3b）；3b 之前保存的待重试请求没有此字段。/ History frozen at send time (3b). */
+  history?: ChatHistoryMessage[]
 }
 
 export interface ChatSession {
@@ -166,7 +170,8 @@ export function createChatSessionStore(options: ChatSessionStoreOptions = {}) {
          * 输入 / Input: 冻结的 sessionId 与请求。/ frozen session id and request.
          * 步骤 / Steps
          * 1. 调用 api.sendChat。/ Call api.sendChat.
-         * 2. 成功：把回复追加到冻结的会话，状态回到 idle。/ Success: append to the frozen session, idle.
+         * 2. 成功：把回复（含引用与演示数据标记）追加到冻结的会话，状态回到 idle。
+         *    Success: append the reply (with citations and the demo-content flag) to the frozen session, idle.
          * 3. 失败：状态 error，保存错误信息与待重试请求。/ Failure: error with message and pending request.
          */
         async function requestReply(sessionId: string, request: PendingChatRequest): Promise<void> {
@@ -179,6 +184,8 @@ export function createChatSessionStore(options: ChatSessionStoreOptions = {}) {
               contextRef: request.contextRef,
               createdAt: now().toISOString(),
               isDemo: reply.isDemo,
+              citations: reply.citations,
+              usesDemoContent: reply.usesDemoContent,
             }
             updateSession(sessionId, (session) => ({
               ...session,
@@ -210,7 +217,8 @@ export function createChatSessionStore(options: ChatSessionStoreOptions = {}) {
            * 步骤 / Steps
            * 1. 去空白后为空 → 不发送。/ Blank → ignore.
            * 2. 当前会话正在回复 → 忽略，防止重复提交。/ Active session replying → ignore duplicates.
-           * 3. 冻结上下文，生成用户消息。/ Freeze the context and build the user message.
+           * 3. 冻结上下文与历史（当前会话已有的消息，见 buildChatHistory），生成用户消息。
+           *    Freeze the context and the history (from the active session's messages), build the user message.
            * 4. 有当前会话 → 追加并置为 replying；否则新建会话（此时才入列）并做 LRU 淘汰。
            *    Append to the active session, or create one now and apply LRU eviction.
            * 5. 请求回复，回复写回冻结的会话。/ Request the reply into the frozen session.
@@ -222,7 +230,11 @@ export function createChatSessionStore(options: ChatSessionStoreOptions = {}) {
             if (activeSession?.status === 'replying') return // 步骤 2 / Step 2
 
             const timestamp = now().toISOString() // 步骤 3 / Step 3
-            const frozenRequest: PendingChatRequest = { text: trimmedText, contextRef: { ...contextRef } }
+            const frozenRequest: PendingChatRequest = {
+              text: trimmedText,
+              contextRef: { ...contextRef },
+              history: buildChatHistory(activeSession?.messages ?? []),
+            }
             const userMessage: ChatMessage = {
               id: generateId(),
               role: 'user',

@@ -1,13 +1,14 @@
 /**
  * 概览 / Overview
- * sig 助手面板：标题栏（头像、sig · 阅读伙伴、历史、新对话）、上下文、消息或欢迎页、输入框、演示说明。
+ * sig 助手面板：标题栏（头像、sig · 阅读伙伴、历史、新对话）、上下文、消息或欢迎页、输入框、底部说明。
  * 把 chatSessionStore 与 uiStore 连接到各个子组件。显隐由页眉开关控制，面板内不放开关。
  * The sig assistant panel: header (mark, title, history, new chat), context, messages or welcome,
- * composer and demo note. Wires chatSessionStore and uiStore into child components. Visibility is
+ * composer and footer note. Wires chatSessionStore and uiStore into child components. Visibility is
  * controlled by the header toggle only.
  *
  * 包含 / Contents
  * - QUICK_PROMPTS：欢迎页快捷问题。/ quick prompts on the welcome view.
+ * - CHAT_DISCLAIMER：面板底部说明（3b 起不再写"尚未连接模型"）。/ footer note (3b).
  * - ChatWelcome({ onPrompt })：无当前会话时的欢迎页。/ welcome view when no session is active.
  * - ChatPanel({ hidden })。
  */
@@ -28,6 +29,9 @@ import { MessageList } from './MessageList'
 import styles from './Chat.module.css'
 
 const QUICK_PROMPTS = ['今天最值得深读的是什么？', '只看 AI 和 GitHub', '看看近期活动'] as const
+
+/** 底部说明（3b）：演示回复自身带"（演示回复：尚未连接模型。）"。/ Footer note; demo replies carry their own label. */
+export const CHAT_DISCLAIMER = 'sig 的回答由 AI 生成，可能有误，请点开原文核对'
 
 /**
  * 欢迎页 / Welcome view.
@@ -150,7 +154,7 @@ export function ChatPanel({ hidden }: ChatPanelProps) {
         onSubmit={send}
         disabled={activeSession?.status === 'replying'}
       />
-      <div className={styles.disclaimer}>交互演示 · 回复为预设示例，尚未连接模型</div>
+      <div className={styles.disclaimer}>{CHAT_DISCLAIMER}</div>
     </aside>
   )
 }

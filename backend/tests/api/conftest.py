@@ -12,8 +12,11 @@ dependencies: session, now, the background session scope (reusing the test sessi
 - test_session_scope(session)：把测试会话包装成"可用 with、但退出时不关闭"的工厂。
   Wrap the test session as a `with`-able factory that does not close it.
 - seeded_session：已写入演示数据的 db_session。/ db_session with demo data.
-- client：依赖已替换的 TestClient（不进入 lifespan，因此不会连接开发库）。
-  TestClient with overrides; lifespan is not entered, so the dev database is never touched.
+- client：依赖已替换的 TestClient（不进入 lifespan，因此不会连接开发库）。对话回复器固定为演示回复
+  （3b），即使 .env 里配置了 OPENAI key 也不会联网；需要模型的测试再用假模型覆盖。
+  TestClient with overrides; lifespan is not entered, so the dev database is never touched. The chat
+  responder is pinned to the demo (3b), so a key in .env never causes network calls; LLM tests override
+  it with a fake provider.
 """
 
 from collections.abc import Iterator
@@ -29,6 +32,7 @@ from app.core.clock import get_clock, get_now
 from app.demo.collector import DemoCollector
 from app.demo.seed import seed_demo
 from app.main import create_app
+from app.services.chat import DemoChatResponder, get_chat_responder
 from app.services.refresh import SessionScope, get_collector, get_session_scope
 
 FIXED_NOW = datetime(2026, 12, 2, 19, 0, tzinfo=UTC)
@@ -58,7 +62,7 @@ def seeded_session(db_session: Session) -> Session:
 def client(seeded_session: Session) -> TestClient:
     """
     测试客户端 / Test client.
-    步骤 / Steps: 1. 新建应用。2. 替换会话、时间、后台会话工厂、采集器与时钟。
+    步骤 / Steps: 1. 新建应用。2. 替换会话、时间、后台会话工厂、采集器、时钟与对话回复器（演示）。
     """
     application = create_app()  # 步骤 1 / Step 1
     application.dependency_overrides[get_db] = lambda: seeded_session  # 步骤 2 / Step 2
@@ -66,4 +70,5 @@ def client(seeded_session: Session) -> TestClient:
     application.dependency_overrides[get_session_scope] = lambda: test_session_scope(seeded_session)
     application.dependency_overrides[get_collector] = lambda: DemoCollector(delay_seconds=0)
     application.dependency_overrides[get_clock] = lambda: (lambda: FIXED_NOW)
+    application.dependency_overrides[get_chat_responder] = DemoChatResponder
     return TestClient(application)

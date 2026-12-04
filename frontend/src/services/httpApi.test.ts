@@ -8,7 +8,8 @@
  * 包含 / Contents
  * - jsonResponse(body, status)、fakeFetch(respond)：构造响应与假 fetch。/ build responses and a fake fetch.
  * - HA1：全部 28 个方法（含 2e-1 领域管理 6 个、2e-2 信息源 4 个、2f 收藏夹 6 个）的请求方法、网址、请求体（含 id 编码）；
- *   saveToCollection 不带备注时无请求体，带备注时为 {note}；文章所在文件夹的两个方法返回 collectionIds 数组。
+ *   saveToCollection 不带备注时无请求体，带备注时为 {note}；文章所在文件夹的两个方法返回 collectionIds 数组；
+ *   sendChat 的请求体带 history（3b）。/ sendChat sends its history (3b).
  * - HA2：成功响应——JSON 原样返回、204 → undefined、202 与 200 都算成功；文章所在文件夹取出 collectionIds（2f）。/ success handling.
  * - HA3：失败响应——404 / 409 / 500 / 非 JSON / 网络失败 / 超时 / 无法解析的成功响应。/ failure handling.
  */
@@ -51,7 +52,14 @@ const SOURCE_DRAFT: SourceDraft = {
   enabled: true,
   notes: '',
 }
-const CHAT_REQUEST: ChatRequest = { text: '背景是什么？', contextRef: { kind: 'feed', id: null, label: '为你精选 · 新闻' } }
+const CHAT_REQUEST: ChatRequest = {
+  text: '背景是什么？',
+  contextRef: { kind: 'feed', id: null, label: '为你精选 · 新闻' },
+  history: [
+    { role: 'user', content: '你好' },
+    { role: 'assistant', content: '你好！' },
+  ],
+}
 
 interface RequestCase {
   name: string

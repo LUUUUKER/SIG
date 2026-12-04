@@ -2,7 +2,7 @@
 
 > 维护规则：后端任何文件的新增、删除、改名，以及接口、调用链、数据表、测试的变化，都要**在同一次改动里**更新本文件。状态列如实标注：✅ 已实现 ／ 📝 计划中。测试状态标注：⬜ 未运行 ／ ✅ 通过 ／ ❌ 失败。
 >
-> 最近更新：2026-12-02 · 阶段 0 完成；阶段 2a 完成（表结构、迁移、演示数据；23 项测试通过）；阶段 2b 完成（读取类接口，37 项测试通过）；阶段 2c-1 完成（增删改查，52 项测试通过）；阶段 2c-2 完成（后台更新、活动搜索、演示对话；共 63 项测试通过）。2026-12-03 · 阶段 2d-2：新增集成 e2e 后端入口 `app.scripts.e2e_backend` 与共用的数据库管理工具 `app/db/admin.py`（PE1–PE2 通过，共 66 项测试通过；conftest 改用共用函数后原有数据库测试全部通过）。2026-12-03 · 阶段 3a 完成（78 项测试通过）：大模型适配层 `app/llm/`（`LLMProvider` 接口、OpenAI 实现、测试用假实现、按配置创建）、`llm_calls` 用量表（迁移 `0002`）、`call_llm` 带用量记录的调用入口与月度用量脚本；此阶段还没有任何接口调用模型（3b 接入对话）。开发命令见 [../docs/DEVELOPMENT.md](../docs/DEVELOPMENT.md)。
+> 最近更新：2026-12-02 · 阶段 0 完成；阶段 2a 完成（表结构、迁移、演示数据；23 项测试通过）；阶段 2b 完成（读取类接口，37 项测试通过）；阶段 2c-1 完成（增删改查，52 项测试通过）；阶段 2c-2 完成（后台更新、活动搜索、演示对话；共 63 项测试通过）。2026-12-03 · 阶段 2d-2：新增集成 e2e 后端入口 `app.scripts.e2e_backend` 与共用的数据库管理工具 `app/db/admin.py`（PE1–PE2 通过，共 66 项测试通过；conftest 改用共用函数后原有数据库测试全部通过）。2026-12-03 · 阶段 3a 完成（78 项测试通过）：大模型适配层 `app/llm/`（`LLMProvider` 接口、OpenAI 实现、测试用假实现、按配置创建）、`llm_calls` 用量表（迁移 `0002`）、`call_llm` 带用量记录的调用入口与月度用量脚本；此阶段还没有任何接口调用模型（3b 接入对话）。2026-12-03 · 阶段 3b 完成（87 项测试通过，新增 9 项）：`POST /api/chat` 接入模型——按页面组装编号材料、带最近 10 条历史、解析 [n] 引用、标注演示内容；未配置模型仍为演示回复；模型失败 → 503 `model_unavailable`；接口测试与集成 e2e 后端固定不调用真实模型。开发命令见 [../docs/DEVELOPMENT.md](../docs/DEVELOPMENT.md)。
 
 ## 1. 概览
 
@@ -40,7 +40,7 @@ backend/
 │  ├─ db/session.py           Engine、Session 工厂、数据库检查
 │  ├─ api/                    路由：deps、errors、health、domains、sources、feed、articles、collections、refresh、events、chat
 │  ├─ schemas/                Pydantic 接口模型（camelCase 输出）
-│  ├─ services/               业务逻辑：common、freshness、headlines、feed、articles、domains、sources、collections、refresh、events、chat、llm_usage（3a）
+│  ├─ services/               业务逻辑：common、freshness、headlines、feed、articles、domains、sources、collections、refresh、events、chat、llm_usage（3a）、chat_context / chat_prompt / citations（3b）
 │  ├─ repositories/           查询：domains、sources、articles、analyses、collections、refresh_runs
 │  ├─ models/                 ORM 模型（每个文件一组表）
 │  ├─ llm/                    大模型适配层（3a）：provider 接口与数据结构、openai_provider、fake_provider、factory
@@ -58,6 +58,7 @@ backend/
    ├─ test_schemas.py         SC1
    ├─ test_e2e_backend.py     PE1、PE2
    ├─ test_llm_providers.py   LP1–LP3、CF1（3a，不联网）
+   ├─ test_chat_prompt.py     CP1、CI1（3b，不联网）
    ├─ api/                    接口测试（conftest：演示数据 + 固定时间 + 依赖覆盖）
    │  ├─ test_domains_and_feed.py           A1–A4
    │  ├─ test_articles_and_collections.py   A5–A8
@@ -65,14 +66,16 @@ backend/
    │  ├─ test_sources.py                    SR1–SR4
    │  ├─ test_collections_write.py          CL1–CL6
    │  ├─ test_refresh.py                    RF1–RF7
-   │  └─ test_events_and_chat.py            EV1–EV2、CH1–CH2
+   │  ├─ test_events_and_chat.py            EV1–EV2、CH1–CH2
+   │  └─ test_chat_llm.py                   CH3–CH6（3b，假模型）
    └─ db/                     需要数据库的测试
       ├─ factories.py         造数据与"期望违反约束"辅助
       ├─ test_database_env.py I1、I2
       ├─ test_migrations.py   M1–M3
       ├─ test_constraints.py  DB1–DB8
       ├─ test_seed.py         SD1–SD4
-      └─ test_llm_usage.py    LU1–LU3（3a）
+      ├─ test_llm_usage.py    LU1–LU3（3a）
+      └─ test_chat_context.py CT1–CT2（3b）
 ```
 
 分层：`api/`（路由）→ `services/`（业务）→ `repositories/`（查询）→ `models/`（表），只能沿箭头方向依赖；`schemas/` 供 api 使用，`core/` 可被任何层使用。业务错误定义在 `core/errors.py`，因此 services 不依赖 api。
@@ -98,11 +101,11 @@ backend/
 | `app/demo/demo_content.py` | ✅ | `DEFAULT_DOMAINS`、`DEMO_SOURCES`、`build_demo_articles(now)`、`build_refresh_articles(now, run_tag)`、`demo_cluster_id()`、`CONTENT_TYPE_CODES` | 纯数据：7 个默认领域（含 AI 分类说明）、8 个演示信息源、17 篇演示文章（与前端 mockData 一致，时间相对 now） |
 | `app/demo/seed.py` | ✅ | `seed_demo()`、`ensure_default_domains()`、`ensure_system_collection()`、`ensure_demo_sources()`、`upsert_demo_articles()`、`write_demo_article()`、`SeedSummary` | 幂等写入；`reset` 只刷新未收藏的演示文章；不动用户自建数据与归档状态 |
 | `app/scripts/seed_demo.py` | ✅ | `main(argv)` | `uv run python -m app.scripts.seed_demo [--reset]`，一个事务内写入并打印摘要 |
-| `app/scripts/e2e_backend.py` | ✅ | `resolve_e2e_database_url()`、`prepare_e2e_database(url, now)`、`main(argv)`、`E2E_DATABASE_NAME` | 2d-2 集成 e2e 入口：`E2E_DATABASE_URL` 或把 `DATABASE_URL` 库名换成 `sig_e2e` → 整库重建 → 迁移 → 写入演示数据并记录一次"刚刚成功"的基线更新（避免打开网页就自动更新）→ 把 `DATABASE_URL` 指向 e2e 库、清配置缓存 → `uvicorn.run`（默认 127.0.0.1:8002；`--prepare-only` 只准备）。由前端 `playwright.integration.config.ts` 的 webServer 调用；准备与启动放同一进程，是因为 Playwright 先启动 webServer、后执行 globalSetup |
+| `app/scripts/e2e_backend.py` | ✅ | `resolve_e2e_database_url()`、`prepare_e2e_database(url, now)`、`main(argv)`、`E2E_DATABASE_NAME` | 2d-2 集成 e2e 入口：`E2E_DATABASE_URL` 或把 `DATABASE_URL` 库名换成 `sig_e2e` → 整库重建 → 迁移 → 写入演示数据并记录一次"刚刚成功"的基线更新（避免打开网页就自动更新）→ 把 `DATABASE_URL` 指向 e2e 库、`OPENAI_API_KEY` 置空（3b：集成测试永远是演示回复，不因 `.env` 有 key 而联网）、清配置缓存 → `uvicorn.run`（默认 127.0.0.1:8002；`--prepare-only` 只准备）。由前端 `playwright.integration.config.ts` 的 webServer 调用；准备与启动放同一进程，是因为 Playwright 先启动 webServer、后执行 globalSetup |
 | `app/core/clock.py` | ✅ | `get_now()`、`Clock`、`get_clock()` | 当前 UTC 时间；`get_clock` 返回可多次调用的时钟，供后台任务在结束时取时间；均可在测试中替换 |
-| `app/core/errors.py` | ✅ | `AppError`、`NotFoundError`、`ConflictError`、`ForbiddenError`、`InvalidInputError` | 业务错误：404 not_found、409 conflict、403 forbidden、422 validation_error（格式正确但违反业务规则） |
+| `app/core/errors.py` | ✅ | `AppError`、`NotFoundError`、`ConflictError`、`ForbiddenError`、`InvalidInputError`、`ModelUnavailableError`（3b） | 业务错误：404 not_found、409 conflict、403 forbidden、422 validation_error（格式正确但违反业务规则）、503 model_unavailable（模型调用失败，3b）；3b 起 `AppError` 可带 `details`，原样放进错误响应 |
 | `app/api/deps.py` | ✅ | `get_db()`、`DbSession`、`Now` | 每请求一个 Session（结束关闭、未提交回滚）；写库的 service 自行 `commit()`，保证响应前已落库 |
-| `app/api/errors.py` | ✅ | `register_error_handlers()`、`error_response()` | 统一 `{"error": {code, message, details?}}`：AppError、422 validation_error（含逐项 loc）、框架 404 not_found、未预料 500 internal_error |
+| `app/api/errors.py` | ✅ | `register_error_handlers()`、`error_response()` | 统一 `{"error": {code, message, details?}}`：AppError（3b 起带上它的 details）、422 validation_error（含逐项 loc）、框架 404 not_found、未预料 500 internal_error |
 | `app/api/domains.py` · `sources.py` · `feed.py` · `articles.py` · `collections.py` | ✅ | 各路由函数 | 只做参数校验与调用 service，再转成接口模型；PATCH 用 `model_dump(exclude_unset=True)` 只取请求中出现的字段（显式 null 忽略） |
 | `app/schemas/common.py` | ✅ | `CamelModel`、`Name`、`Mark`、`ShortText`、`LongText`、`OrderUpdate` | 输出 / 输入均为 camelCase、可从 ORM 读取；字符串类型自动去首尾空白并限长（名称 1–64、标记 1–8、说明 ≤500、备注 ≤2000） |
 | `app/schemas/domain.py` · `source.py` · `article.py` · `feed.py` · `collection.py` · `errors.py` | ✅ | 输出：`DomainOut`（2c-1 增加 `archivedAt`）、`DomainRef`、`SourceOut`、`SourceDomainTag`、`ArticleOut`、`article_to_out()`、`AnalysisOut`、`ArticleCollectionsOut`、`FeedOut`、`CollectionOut`、`CollectionItemOut`、`ErrorResponse`；输入：`DomainCreate / Update`、`SourceCreate / Update`（url 为 http(s)）、`CollectionCreate / Update`、`CollectionItemWrite`、`CollectionItemNoteUpdate`、`ArticleCollectionsUpdate` | 接口模型；内容类型返回代码 news / curated / people，领域返回 `{slug, name, mark}`，中文显示由前端映射 |
@@ -112,7 +115,10 @@ backend/
 | `app/services/articles.py` | ✅ | `get_article()`、`get_or_create_analysis()`、`AnalysisGenerator`、`DemoAnalysisGenerator`、`get_analysis_generator()` | 文章读取；分析懒生成并缓存（生成器可替换，阶段 3 换 LLM） |
 | `app/services/refresh.py` | ✅ | `Collector`、`SessionScope`、`get_collector()`、`get_session_scope()`、`start_refresh()`、`run_refresh()`、`get_refresh_run()`、`recover_interrupted_runs()`、`INTERRUPTED_MESSAGE` | 发起（已有 running 则返回它；并发时唯一约束兜底）；后台用自己的会话执行采集器，成功写 succeeded / 完成时间 / 新增数，失败先回滚再写 failed 与原因；启动修复 |
 | `app/services/events.py` | ✅ | `search_events()` | 返回 `not_connected`（阶段 5 接入真实来源），不伪造活动 |
-| `app/services/chat.py` | ✅ | `ChatResponder`、`DemoChatResponder`、`get_chat_responder()` | 演示回复（与前端 mockApi 文案一致，标注未连接模型）；阶段 3b 换成 LLM |
+| `app/services/chat.py` | ✅ | `ChatReplyResult`、`ChatResponder`（`reply(request, session, now)`）、`DemoChatResponder`、`LLMChatResponder(provider)`（3b）、`get_chat_responder()` | 未配置模型 → 演示回复（与前端 mockApi 文案一致，标注未连接模型，无引用）；已配置 → 组装材料 → 拼请求 → `call_llm`（记录用量）→ 解析引用；`LLMError` → `ModelUnavailableError`（`details: [{kind}]`，`from None`），不退回演示回复 |
+| `app/services/chat_context.py`（3b） | ✅ | `ChatMaterial`、`ChatContext`（`uses_demo_content`）、`build_chat_context(session, context_ref, now)`、`to_material()`、`feed_materials()`、`article_materials()`、`FEED_MATERIAL_LIMIT`（20）、`CLUSTER_SIBLING_LIMIT`（3）、`BRIEF_SUMMARY_MAX_CHARS`（200）、`ARTICLE_UNAVAILABLE_NOTE`、`EVENTS_NOTE` | 文章页：[1] 当前文章完整（摘要、要点、第一条原文出处、已缓存的深度分析）+ 同一事件其他文章最多 3 篇（简要、排除归档领域）；文章不存在 → 信息流材料 + 说明；归档领域的文章仍可讨论（收藏永久保留，与 A5 一致）。信息流页：24h 候选按重要度、发布时间倒序取前 20（简要）。活动页：无材料 + 活动未接入说明 |
+| `app/services/chat_prompt.py`（3b） | ✅ | `SYSTEM_RULES`、`DEMO_WARNING`、`format_local_time()`、`render_material()`、`render_materials()`、`build_llm_request(request, context, now)` | 消息顺序：system（规则 + 洛杉矶时间 + 用户所在页面）→ system（演示警告〔有演示材料时〕+ 说明 + 编号材料，演示材料标"（演示内容，不是真实新闻）"）→ 历史 → 本条消息；`purpose="chat"` |
+| `app/services/citations.py`（3b） | ✅ | `Citation`、`extract_citations(text, materials)`、`CITATION_PATTERN` | 解析 [n]：存在的编号保留、按首次出现排序、不重复；不存在的编号从正文删除；正文去首尾空白 |
 | `app/llm/provider.py` | ✅ 3a | `LLMMessage`、`LLMRequest(purpose, messages, max_output_tokens)`、`LLMResult(text, model, input_tokens, output_tokens, truncated)`、`LLMError(kind, message)`、`LLMProvider`（Protocol：`name`、`model`、`complete()`）、`LLMRole`、`LLMErrorKind` | 与具体厂商无关的接口；业务只依赖它。失败类型：`not_configured / timeout / rate_limited / auth / upstream` |
 | `app/llm/openai_provider.py` | ✅ 3a | `OpenAIProvider`、`to_llm_error()`、`split_messages()`、`ERROR_MESSAGES` | 调用 `client.responses.create`：system 消息合并为 `instructions`，其余为 `input`；读 `output_text`（去空白，空则 upstream 错误）、实际模型名、token 数、`status=incomplete` → 截断；SDK 内置重试 2 次；SDK 异常转成 `LLMError`（中文说明，`from None` 不带原异常，避免泄露 key）；`repr` 不含 key；client 可注入（测试用） |
 | `app/llm/fake_provider.py` | ✅ 3a | `FakeLLMProvider(replies, error, model, input_tokens, output_tokens)` | 测试用假实现：按顺序回复（用完重复最后一条）、记录收到的请求、可预设错误 |
@@ -122,12 +128,12 @@ backend/
 | `app/services/llm_usage.py` | ✅ 3a | `call_llm(session, provider, request)`、`record_call()`、`UsageRow`、`parse_month()`、`month_bounds()`、`usage_summary(session, month_start)` | 业务一律经 `call_llm` 调模型：成功写 ok（实际模型名、token、耗时），失败写 failed（失败类型、配置的模型名）后重新抛出；每次都立即提交，失败记录也保留。月度汇总按（用途、供应商、模型）分组 |
 | `app/scripts/llm_usage.py` | ✅ 3a | `format_usage(month_start, rows)`、`main(argv)`、`HEADER` | `uv run python -m app.scripts.llm_usage [--month YYYY-MM]`：打印该月（UTC）调用 / 失败 / 输入输出 token 表与合计；不内置价格（费用 = token × 当时定价） |
 | `app/demo/collector.py` | ✅ | `DemoCollector(delay_seconds, sleep)` | 演示采集器：每次新增 3 条（ID 带随机标记，首次收录 = 现在），领域已归档则跳过；模拟耗时 |
-| `app/schemas/refresh.py` · `events.py` · `chat.py` | ✅ | `RefreshRunCreate / Out`、`EventQueryIn`（地点 1–128、范围 1–500 整数、预算 ≥0 或 null、结束不早于开始）、`EventSearchOut`、`ContextRefIn`、`ChatRequestIn`（文本 1–4000）、`ChatReplyOut` | 2c-2 的接口模型 |
+| `app/schemas/refresh.py` · `events.py` · `chat.py` | ✅ | `RefreshRunCreate / Out`、`EventQueryIn`（地点 1–128、范围 1–500 整数、预算 ≥0 或 null、结束不早于开始）、`EventSearchOut`、`ContextRefIn`、`ChatRequestIn`（文本 1–4000；3b 加 `history`：≤10 条 `ChatHistoryMessageIn`，角色 user / assistant，内容 1–4000，省略为空）、`ChatReplyOut`（3b 加 `usesDemoContent`、`citations: CitationOut[]`） | 2c-2 的接口模型（3b 扩展对话） |
 | `app/services/common.py` | ✅ | `commit_or_conflict()`、`apply_order()`、`SORT_ORDER_STEP` | 提交时把并发下漏网的唯一约束冲突转成 409；批量重排校验"恰好全部且不重复"后写 10、20、30… |
 | `app/services/domains.py` | ✅ | `slugify()`、`unique_slug()`、`list_domains()`、`get_domain()`、`create_domain()`、`update_domain()`、`archive_domain()`、`restore_domain()`、`reorder_domains()` | slug：英文名 → 小写连字符，中文名 → `d-` + 6 位随机十六进制，冲突加 -2、-3；创建后不变。归档时解除信息源标签并 `expire_all()`（批量删除不会更新内存中的关系）；恢复不自动加回标签 |
 | `app/services/sources.py` | ✅ | `list_sources()`、`get_source()`、`create_source()`、`update_source()`、`delete_source()`、`resolve_domains()`、`ensure_tagged()` | 规则：general 或至少一个标签；标签必须是存在且启用的领域；url 唯一 |
 | `app/services/collections.py` | ✅ | 读取：`list_collections()`、`list_items()`、`collection_ids_for_article()`、`get_collection()`；写：`create_collection()`、`update_collection()`、`delete_collection()`、`reorder_collections()`、`save_item()`、`update_note()`、`remove_item()`、`set_article_collections()` | 系统文件夹不能改名、不能删（403），可改说明；收藏与取消幂等（重复收藏保留原加入时间）；一次性设定保留已在文件夹的备注与时间 |
-| `app/repositories/*.py` | ✅ | `domains.list_active / list_all / get / list_by_ids / slug_exists / active_name_taken / max_sort_order / remove_tags`、`sources.list_all / get / url_taken`、`collections.name_taken / max_sort_order / list_non_system / list_by_ids / get_item / delete_item / items_for_article`、`articles.list_feed_candidates / get / with_relations`、`analyses.get / insert_if_absent`、`collections.list_with_item_counts / get / list_items / collection_ids_for_article`、`refresh_runs.latest_succeeded_finished_at / get / get_running` | 只写查询；文章一律预加载领域、聚类、原文链接（避免 N+1）；分析写入用 ON CONFLICT DO NOTHING |
+| `app/repositories/*.py` | ✅ | `domains.list_active / list_all / get / list_by_ids / slug_exists / active_name_taken / max_sort_order / remove_tags`、`sources.list_all / get / url_taken`、`collections.name_taken / max_sort_order / list_non_system / list_by_ids / get_item / delete_item / items_for_article`、`articles.list_feed_candidates / get / with_relations / list_cluster_siblings`（3b：同一事件的其他文章，排除归档领域，最新在前）、`analyses.get / insert_if_absent`、`collections.list_with_item_counts / get / list_items / collection_ids_for_article`、`refresh_runs.latest_succeeded_finished_at / get / get_running` | 只写查询；文章一律预加载领域、聚类、原文链接（避免 N+1）；分析写入用 ON CONFLICT DO NOTHING |
 
 ## 4. 数据表（阶段 2a 迁移 `0001`；3a 迁移 `0002`）
 
@@ -150,7 +156,7 @@ backend/
 
 ## 5. 接口
 
-错误统一为 `{"error": {"code", "message", "details"?}}`；`code` 取值：`not_found`（404）、`conflict`（409）、`forbidden`（403）、`validation_error`（422）、`method_not_allowed`（405）、`internal_error`（500）。
+错误统一为 `{"error": {"code", "message", "details"?}}`；`code` 取值：`not_found`（404）、`conflict`（409）、`forbidden`（403）、`validation_error`（422）、`method_not_allowed`（405）、`internal_error`（500）、`model_unavailable`（503，3b，`details: [{kind}]`，kind 为 timeout / rate_limited / auth / upstream）。
 
 | 方法 | 路径 | 状态 | 说明 |
 |---|---|---|---|
@@ -183,7 +189,7 @@ backend/
 | POST | `/api/refresh-runs` | ✅ | `{trigger?: "auto" \| "manual"}`（默认 manual）；新建 → 202 并加入后台任务；已有 running → 200 返回它 |
 | GET | `/api/refresh-runs/{id}` | ✅ | `RefreshRunOut`（id、status、triggeredBy、startedAt、finishedAt、newArticleCount、errorMessage）；不存在 404 |
 | POST | `/api/events/search` | ✅ | `EventQueryIn` → `{status: "not_connected", query}`；不合法 422 |
-| POST | `/api/chat` | ✅ | `{text, contextRef: {kind, id?, label}}` → `{content, isDemo}`（演示回复） |
+| POST | `/api/chat` | ✅ | `{text, contextRef: {kind, id?, label}, history?: [{role, content}]（≤10）}` → `{content, isDemo, usesDemoContent, citations: [{index, articleId, title, url}]}`；未配置模型为演示回复（`isDemo: true`、无引用）；模型失败 503 `model_unavailable`（3b） |
 
 ## 6. 调用链
 
@@ -201,10 +207,11 @@ backend/
 12. **数据库测试**：会话开始 `test_database_url` 夹具 → `resolve_test_database_url()`（`TEST_DATABASE_URL` 或把库名换成 `sig_test`）→ `ensure_test_database()`（连不上时提示先启动数据库并失败）→ Alembic 迁移到 head；每个测试 `db_session` 在外层事务中以保存点方式运行，结束回滚。
 13. **模型调用（3a，3b 起由对话使用）**：业务代码 → `get_llm_provider()`（未配置 key 或模型名 → None，调用方回到演示回复）→ `call_llm(session, provider, LLMRequest(purpose, messages))` → `OpenAIProvider.complete`：`split_messages` → `client.responses.create(model, instructions, input, max_output_tokens)` → 成功：组装 `LLMResult` → `record_call(status=ok)` 并提交 → 返回；SDK 异常：`to_llm_error` → `record_call(status=failed, error_kind)` 并提交 → 抛出 `LLMError`。
 14. **月度用量**：`uv run python -m app.scripts.llm_usage --month 2026-12` → `parse_month` → `usage_summary`（`month_bounds` 求 UTC 起止，按用途、供应商、模型分组）→ `format_usage` → 打印。
+15. **对话（3b）**：`POST /api/chat` → Pydantic 校验（含 history）→ 依赖 `get_db`、`get_now`、`get_chat_responder`（`get_llm_provider()` 为 None → `DemoChatResponder`）→ `LLMChatResponder.reply`：`build_chat_context`（文章页 `articles_repo.get` + `analyses_repo.get` + `articles_repo.list_cluster_siblings`；信息流页 `list_feed_candidates` 排序取 20；活动页无材料）→ `build_llm_request` → `call_llm`（写 `llm_calls`，purpose=chat）→ `extract_citations` → `ChatReplyOut`；`LLMError` → `ModelUnavailableError` → 处理器返回 503。
 
 ## 7. 测试清单
 
-运行：先 `docker compose up -d db`，再 `cd backend && uv run pytest`。接口测试的 `client` 还替换了后台会话工厂（复用同一测试会话）、采集器（无等待）和时钟；TestClient 不进入 lifespan，因此不会连接开发库。不请求数据库夹具的测试（B1–B5、DC1、FR1、HL1–HL4、SC1、PE1–PE2）不需要数据库。接口测试（A1–A8）用 `tests/api/conftest.py`：在回滚事务中写入演示数据（时间 2026-12-02 19:00 UTC），并覆盖 `get_db` 与 `get_now`。
+运行：先 `docker compose up -d db`，再 `cd backend && uv run pytest`。接口测试的 `client` 还替换了后台会话工厂（复用同一测试会话）、采集器（无等待）、时钟和对话回复器（3b：固定为演示回复，即使 `.env` 配了 key 也不联网；CH3–CH4 再换成假模型）；TestClient 不进入 lifespan，因此不会连接开发库。不请求数据库夹具的测试（B1–B5、DC1、FR1、HL1–HL4、SC1、PE1–PE2）不需要数据库。接口测试（A1–A8）用 `tests/api/conftest.py`：在回滚事务中写入演示数据（时间 2026-12-02 19:00 UTC），并覆盖 `get_db` 与 `get_now`。
 
 ### 7.1 不需要数据库
 
@@ -226,6 +233,8 @@ backend/
 | LP1 | `tests/test_llm_providers.py` | `FakeLLMProvider(replies=[一, 二])` 调 3 次；预设 timeout 错误 | 一、二、二，请求全部记录；抛 timeout | ✅ 2026-12-03 |
 | LP2 | `tests/test_llm_providers.py` | `OpenAIProvider` + 假 client：两条 system + 三条对话；只有一条 user 且请求带上限 100、响应 incomplete 且无 usage / model；空白文本 | 参数为 model、合并的 instructions、3 条 input、上限 800；文本去空白、实际模型名、token 120/30；无 instructions、上限 100、模型回退为配置值、token 0、截断；upstream 错误 | ✅ 2026-12-03 |
 | LP3 | `tests/test_llm_providers.py` | SDK 抛超时 / 429 / 401 / 403 / 连接失败 / 500（部分异常文本含 key） | timeout / rate_limited / auth / auth / upstream / upstream；说明为 `ERROR_MESSAGES` 中文且不含 key；不带原异常链 | ✅ 2026-12-03 |
+| CP1 | `tests/test_chat_prompt.py` | 演示材料（要点、来源、分析）+ 普通精选材料 + 两条历史；纯普通材料；活动页无材料 | 角色顺序 system、system、user、assistant、user；规则含"2026-12-02 11:00（洛杉矶时间）"与"文章页「文章 A」"；材料以演示警告开头、[1] 带演示标记且格式正确、[2] 无标记；无演示材料时无警告；活动页为"说明 + 这次没有可引用的文章材料。" | ✅ 2026-12-03 |
+| CI1 | `tests/test_chat_prompt.py` | 正文含 [2]、[1][2]、[9]、[0]、[3]；无编号；材料为空 | 引用顺序 2、1、3 且不重复（url 可为 null）；[9]、[0] 被删、首尾空白去掉；原文 + 空列表；编号被删 | ✅ 2026-12-03 |
 | CF1 | `tests/test_llm_providers.py` | 无 key / 只有 key / 空白 key / 空白模型名 / 都有（模型名带空格） | 前四种 None；最后为 `OpenAIProvider`、模型名去空白、超时 30、上限 800；`repr` 与 `str` 都不含 key | ✅ 2026-12-03 |
 | DC1 | `tests/test_demo_content.py` | `build_demo_articles(now)` | 17 篇、覆盖 7 个领域、ID 不重复；新闻与名人动态仅 1 条超出 24h（`news-github-stale`）；都链接到演示信息源；聚类 ID 固定可复现；无时区的时间抛 `ValueError` | ✅ 2026-12-02 |
 
@@ -251,6 +260,8 @@ backend/
 | SD3 | `tests/db/test_seed.py` | 收藏 1 篇后两天后 `reset` | 已收藏的时间不变；其余刷新（16 篇）；总数不变 | ✅ 2026-12-02 |
 | LU1 | `tests/db/test_llm_usage.py` | `call_llm` + 假模型成功 | 返回结果；1 行 ok：chat / fake / 实际模型名 / token 12、7 / 耗时 ≥ 0 / 无失败类型 | ✅ 2026-12-03 |
 | LU2 | `tests/db/test_llm_usage.py` | `call_llm` + 假模型抛 rate_limited | 重新抛出；1 行 failed：rate_limited、配置的模型名、token 0 | ✅ 2026-12-03 |
+| CT1 | `tests/db/test_chat_context.py` | 文章页：news-ai-agents（有缓存分析）+ 同一事件 5 篇（其中最新一篇在已归档的影视）；不存在的文章；归档领域的文章 | [1] 完整（3 条要点、来源"研究阅读专题"与链接、分析"分析正文\n待观察：…"、演示）；同事件为 sibling-a/b/c（编号 2–4、简要、摘要截到 200 字）；不存在 → 16 篇信息流材料按重要度排序 + 说明；归档文章仍为 [1] | ✅ 2026-12-03 |
+| CT2 | `tests/db/test_chat_context.py` | 归档影视；加 1 篇重要度 10（长摘要）+ 7 篇重要度 1；活动页 | 共 20 篇、编号 1–20、顺序正确（无影视、无过期新闻、低分只留最新 5 篇）、长摘要截断；活动页无材料、有说明、不含演示 | ✅ 2026-12-03 |
 | LU3 | `tests/db/test_llm_usage.py` | 12 月 4 条（含 1 条失败、两种用途）+ 11 月末与 1 月初各 1 条；`parse_month`、`month_bounds`、`format_usage` | 只统计 12 月，analysis 在前、chat 为 3 次 1 失败 150/30；10 月为空；`2026/12` → ValueError；12 月止于 2027-01-01；表头、首行与合计 4/1/450/110；空月说明 | ✅ 2026-12-03 |
 | SD4 | `tests/db/test_seed.py` | 自建领域 / 信息源 / 文件夹 + 归档默认领域"影视"后再 seed 与 reset | 全部保留；归档状态不变；不新增重复领域 | ✅ 2026-12-02 |
 
@@ -289,8 +300,12 @@ backend/
 | RF7 | `tests/api/test_refresh.py` | 以 `with TestClient(create_app())` 进入 lifespan | 启动修复被调用一次 | ✅ 2026-12-02 |
 | EV1 | `tests/api/test_events_and_chat.py` | 合法条件（地点带空格）；预算 0 | not_connected、地点去空白、无 events 字段；预算返回 0 | ✅ 2026-12-02 |
 | EV2 | `tests/api/test_events_and_chat.py` | 日期反向 / 范围 0、501、1.5 / 预算 -1 / 地点空白 | 全部 422 且带 details | ✅ 2026-12-02 |
-| CH1 | `tests/api/test_events_and_chat.py` | 文章上下文；信息流上下文 | 含「文章 A」与"演示"、isDemo；以"当前关联：…"开头 | ✅ 2026-12-02 |
+| CH1 | `tests/api/test_events_and_chat.py` | 文章上下文；信息流上下文 | 含「文章 A」与"演示"、isDemo；3b 起还要 `citations` 为空、`usesDemoContent` 为 false；以"当前关联：…"开头 | ✅ 2026-12-03 |
 | CH2 | `tests/api/test_events_and_chat.py` | 空白文本 / 缺 contextRef / kind=video | 全部 422 | ✅ 2026-12-02 |
+| CH3 | `tests/api/test_chat_llm.py` | 假模型回复"…[1][7]。"，文章上下文 + 两条历史 | 200；正文 [7] 被删；`isDemo` false、`usesDemoContent` true；引用为该文章（标题、原文链接）；`llm_calls` 一行 ok（chat / fake / 实际模型名）；模型收到 5 条消息、材料含标题、历史与本条顺序正确 | ✅ 2026-12-03 |
+| CH4 | `tests/api/test_chat_llm.py` | 假模型抛 timeout | 503 `{code: model_unavailable, message: "模型响应超时，请重试", details: [{kind: timeout}]}`；`llm_calls` 一行 failed | ✅ 2026-12-03 |
+| CH5 | `tests/api/test_chat_llm.py` | history 11 条 / 角色 system / 内容空白；10 条；不传 | 422 ×3；200；200 | ✅ 2026-12-03 |
+| CH6 | `tests/api/test_chat_llm.py` | `get_llm_provider` 返回 None / 假模型 | `DemoChatResponder` / `LLMChatResponder` 且用的就是该模型 | ✅ 2026-12-03 |
 | A8 | `tests/api/test_articles_and_collections.py` | 文章在两个文件夹中 / 不在任何文件夹 / 不存在 | 返回两个 ID / 空列表 / 404 | ✅ 2026-12-02 |
 
 ### 7.4 手动验证（按 docs/DEVELOPMENT.md 第 3 节在开发库执行，2026-12-02 ✅）

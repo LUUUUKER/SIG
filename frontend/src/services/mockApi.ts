@@ -754,8 +754,9 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
 
     /**
      * 演示对话 / Demo chat.
-     * 输出 / Output: 围绕请求上下文的预设回复，明确标注为演示、未连接模型。
-     *                A canned reply about the request context, clearly marked as a demo without a model.
+     * 输出 / Output: 围绕请求上下文的预设回复，明确标注为演示、未连接模型；没有引用（与后端演示回复一致）。
+     *                A canned reply about the request context, clearly marked as a demo without a model;
+     *                no citations (same as the backend demo reply).
      */
     async sendChat(request: ChatRequest): Promise<ChatReply> {
       await simulateLatency()
@@ -767,6 +768,8 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
       return {
         content: `${intro}\n\n可以从事实依据、背景和潜在影响三个角度继续展开，并回到原始来源核对。\n\n（演示回复：尚未连接模型。）`,
         isDemo: true,
+        usesDemoContent: false,
+        citations: [],
       }
     },
   }

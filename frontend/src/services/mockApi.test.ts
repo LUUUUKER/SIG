@@ -336,6 +336,8 @@ describe('mockApi.sendChat', () => {
     expect(reply.content).toContain(ARTICLE_CONTEXT.label)
     expect(reply.content).toContain('演示')
     expect(reply.isDemo).toBe(true)
+    expect(reply.citations).toEqual([])
+    expect(reply.usesDemoContent).toBe(false)
 
     api.configureMock({ failNext: 'sendChat' })
     await expect(api.sendChat({ text: '再说说', contextRef: ARTICLE_CONTEXT })).rejects.toBeInstanceOf(ApiError)

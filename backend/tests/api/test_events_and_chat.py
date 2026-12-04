@@ -1,7 +1,8 @@
 """
 概览 / Overview
 ---------------
-活动搜索与演示对话测试 EV1–EV2、CH1–CH2。/ Event search and demo chat tests.
+活动搜索与演示对话测试 EV1–EV2、CH1–CH2（3b 起 CH1 也检查新字段：无引用、usesDemoContent=false）。
+Event search and demo chat tests (CH1 also checks the 3b fields).
 """
 
 from fastapi.testclient import TestClient
@@ -43,13 +44,14 @@ def test_event_search_validation(client: TestClient) -> None:
 
 
 def test_chat_demo_reply(client: TestClient) -> None:
-    """CH1：文章上下文 → 含标题与"演示"、isDemo；信息流上下文 → "当前关联"。"""
+    """CH1：文章上下文 → 含标题与"演示"、isDemo、无引用、usesDemoContent=false；信息流上下文 → "当前关联"。"""
     article_reply = client.post(
         "/api/chat",
         json={"text": "背景是什么？", "contextRef": {"kind": "article", "id": "news-ai-agents", "label": "文章 A"}},
     ).json()
     assert "我们正在讨论「文章 A」" in article_reply["content"]
     assert "演示" in article_reply["content"] and article_reply["isDemo"] is True
+    assert article_reply["citations"] == [] and article_reply["usesDemoContent"] is False
 
     feed_reply = client.post(
         "/api/chat", json={"text": "最近有什么？", "contextRef": {"kind": "feed", "label": "为你精选 · 新闻"}}

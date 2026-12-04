@@ -10,6 +10,8 @@ extra query per article (the N+1 problem).
 - list_feed_candidates(session, window_start, window_end)：信息流候选——窗口内的新闻与名人动态 + 全部精选文章，
   排除已归档领域，按发布时间倒序。/ feed candidates, newest first, archived domains excluded.
 - get(session, article_id)：按 ID 取文章（含关系），不存在返回 None。/ one article or None.
+- list_cluster_siblings(session, article, limit)：同一事件聚类中的其他文章（排除归档领域，最新在前；3b）。
+  Other articles in the same event cluster, archived domains excluded, newest first (3b).
 """
 
 from datetime import datetime
@@ -52,3 +54,21 @@ def get(session: Session, article_id: str) -> Article | None:
     """按 ID 取文章 / Get an article by id, with relations, or None."""
     statement = select(Article).where(Article.id == article_id).options(*with_relations())
     return session.scalars(statement).unique().one_or_none()
+
+
+def list_cluster_siblings(session: Session, article: Article, limit: int) -> list[Article]:
+    """
+    同一事件的其他文章 / Other articles about the same event.
+    输入 / Input: article（取其聚类）、limit（最多几篇）。/ the article and a limit.
+    输出 / Output: 同一聚类、不含它自己、领域未归档的文章，发布时间倒序。/ newest first.
+    """
+    statement = (
+        select(Article)
+        .join(Domain, Article.domain_id == Domain.id)
+        .where(Domain.archived_at.is_(None))
+        .where(Article.event_cluster_id == article.event_cluster_id, Article.id != article.id)
+        .options(*with_relations())
+        .order_by(Article.published_at.desc(), Article.id)
+        .limit(limit)
+    )
+    return list(session.scalars(statement).unique())
