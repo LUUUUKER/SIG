@@ -13,6 +13,8 @@
  * - EventSearchResult：活动搜索结果（阶段 1 恒为"尚未接入"）。/ event search result.
  * - ContextRef、ChatMessage、ChatRequest、ChatReply：对话相关；ChatHistoryMessage、ChatCitation（3b）：
  *   随请求发送的历史消息、回复中的引用。/ chat objects; history and citations (3b).
+ * - ProposedAction、RejectedAction、ChatProposal、ActionResult、ProposalState（3c-2）：sig 提出的修改（确认卡）、
+ *   每一项的执行结果、确认卡的状态。/ proposed changes, per-item results and the card's state (3c-2).
  * - SourceInfo、SourceDomainTag（2e-2）：信息源总表的一行及其领域标签（Source 已用于文章的原文链接）。
  *   A row of the source registry and its domain tags (`Source` already names an article's link).
  * - 重新导出 ContentTypeCode、EventQuery、DomainDraft、DomainChanges（2e-1）、SourceKind、SourceDraft、
@@ -177,6 +179,53 @@ export interface ChatCitation {
   url: string | null
 }
 
+/** 一项操作的公共字段（3c-2）/ Fields shared by every proposed action (3c-2). */
+interface ActionBase<Kind extends string, TargetId, Payload> {
+  kind: Kind
+  /** 给用户看的中文说明，由后端生成。/ Chinese description built by the backend. */
+  summary: string
+  /** 要操作的领域或信息源 ID；新建时为 null。/ Target id; null when creating. */
+  targetId: TargetId
+  payload: Payload
+  /** 不可恢复（删除信息源），界面标红。/ Cannot be undone; shown in red. */
+  irreversible: boolean
+}
+
+/** sig 提出的一项修改，kind 决定 payload 的结构（3c-2）/ One proposed change; kind decides the payload (3c-2). */
+export type ProposedAction =
+  | ActionBase<'create_domain', null, DomainDraft>
+  | ActionBase<'update_domain', string, DomainChanges>
+  | ActionBase<'archive_domain', string, null>
+  | ActionBase<'restore_domain', string, null>
+  | ActionBase<'create_source', null, SourceDraft>
+  | ActionBase<'update_source', string, SourceChanges>
+  | ActionBase<'delete_source', string, null>
+
+/** 被后端拦下、不会执行的一项（3c-2）/ A change the backend refused, never executed (3c-2). */
+export interface RejectedAction {
+  summary: string
+  reason: string
+}
+
+/** 确认卡的内容（3c-2）/ What a confirmation card contains (3c-2). */
+export interface ChatProposal {
+  actions: ProposedAction[]
+  rejected: RejectedAction[]
+}
+
+/** 一项操作的执行结果；失败时 message 为原因（3c-2）/ One action's outcome; message is the failure reason. */
+export interface ActionResult {
+  ok: boolean
+  message: string | null
+}
+
+/** 确认卡的状态，随会话保存在浏览器（3c-2）/ A card's state, saved with the session (3c-2). */
+export interface ProposalState {
+  status: 'pending' | 'executing' | 'done' | 'cancelled'
+  /** 与 actions 按位置对应；执行中只有已完成的前几项。/ Matches actions by position; partial while executing. */
+  results: ActionResult[]
+}
+
 export interface ChatMessage {
   id: string
   role: ChatRole
@@ -188,6 +237,9 @@ export interface ChatMessage {
   citations?: ChatCitation[]
   /** 回复所依据的材料里有演示文章（3b）。/ The reply drew on demo articles (3b). */
   usesDemoContent?: boolean
+  /** 带确认卡的回复才有，两个字段同时出现（3c-2）。/ Present together, only on replies with a card (3c-2). */
+  proposal?: ChatProposal
+  proposalState?: ProposalState
 }
 
 /** 随请求发送的一条历史消息（3b）/ One history message sent with a request (3b). */
@@ -209,4 +261,6 @@ export interface ChatReply {
   isDemo: boolean
   usesDemoContent: boolean
   citations: ChatCitation[]
+  /** sig 提出的修改；没有时为 null（3c-2）。/ Proposed changes, or null (3c-2). */
+  proposal: ChatProposal | null
 }

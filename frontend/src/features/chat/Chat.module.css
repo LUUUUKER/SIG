@@ -227,6 +227,86 @@
   white-space: normal;
 }
 
+/* 3c-2：确认卡 / confirmation card */
+.proposal {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--raised);
+  box-shadow:
+    3px 4px 8px var(--shade),
+    inset 1px 1px 0 var(--highlight);
+  font-size: 11px;
+  line-height: 1.7;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.proposal ol,
+.proposal ul {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0 0 0 18px;
+}
+
+.proposal li[data-irreversible='true'] {
+  color: var(--danger);
+}
+
+.proposalMark {
+  margin-left: 6px;
+  color: var(--accent);
+}
+
+.proposalMark[data-ok='false'],
+.proposalFailure {
+  color: var(--danger);
+}
+
+.proposalFailure,
+.proposalReason {
+  display: block;
+  font-size: 10px;
+}
+
+.proposalReason,
+.proposalRejectedTitle,
+.proposalStatus {
+  color: var(--muted);
+}
+
+.proposalRejectedTitle,
+.proposalStatus {
+  margin: 10px 0 4px;
+  font-size: 10px;
+}
+
+.proposalRejectedTitle:first-child {
+  margin-top: 0;
+}
+
+.proposalActions {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.proposalActions button {
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font-size: 11px;
+}
+
+.proposalActions .proposalConfirm {
+  border-color: var(--fill-border);
+  background: var(--fill-bg);
+  box-shadow: var(--fill-shadow);
+  color: var(--fill-text);
+}
+
 .replying {
   margin: 0 0 16px;
   font-size: 11px;

@@ -9,6 +9,7 @@
  * - :root —— 字体、圆角、布局变量（含断点）与浅色主题（默认）。/ fonts, radius, layout vars, light theme.
  * - [data-theme="dark"] —— 深色主题。/ dark theme.
  * - 按钮填充色（--fill-*）早晚各一套。/ filled-button colours per theme.
+ * - --danger（3c-2）：不可恢复操作的红色，早晚各一个。/ red for irreversible actions, one per theme.
  */
 
 :root {
@@ -43,6 +44,7 @@
   --fill-text: #f5faff;
   --fill-border: #305e78;
   --fill-shadow: 4px 5px 10px #9ab0c066, inset 1px 1px 0 #71a5c0, inset -1px -1px 0 #173d55;
+  --danger: #a3302b;
   color-scheme: light;
 }
 
@@ -67,6 +69,7 @@
   --fill-text: #15364b;
   --fill-border: #8eb8ce77;
   --fill-shadow: 4px 5px 10px var(--shade), inset 1px 1px 0 #ffffffa0, inset -1px -1px 1px #4d89a077;
+  --danger: #ff9d94;
   color-scheme: dark;
 }
 

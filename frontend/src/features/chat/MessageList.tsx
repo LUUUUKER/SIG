@@ -1,11 +1,13 @@
 /**
  * 概览 / Overview
  * 消息列表：显示当前会话的消息；用户消息标注"关联：<上下文>"；回复下方列出引用（3b：「[n] 标题」链到站内文章页，
- * 有原文时附「原文 ↗」新窗口打开），基于演示数据的回复附提示；回复中显示提示；失败显示错误与重试。
+ * 有原文时附「原文 ↗」新窗口打开），基于演示数据的回复附提示；sig 提出修改时显示确认卡（3c-2）；
+ * 回复中显示提示；失败显示错误与重试。
  * 新消息或状态变化时自动滚动到底部。
  * Message list for the active session: user messages show "关联：<context>"; replies list their
  * citations (3b: "[n] title" links to the article page, plus "原文 ↗" in a new tab) and a note when
- * based on demo data; a replying indicator and an error with retry. Scrolls to the bottom on changes.
+ * based on demo data, or a confirmation card when sig proposes changes (3c-2); a replying indicator and
+ * an error with retry. Scrolls to the bottom on changes.
  *
  * 包含 / Contents
  * - DEMO_CONTENT_NOTE：基于演示数据的提示。/ the demo-data note.
@@ -16,6 +18,7 @@ import { useEffect, useRef } from 'react'
 import { Link } from 'react-router'
 import type { ChatSession } from '../../state/chatSessionStore'
 import type { ChatCitation } from '../../services/types'
+import { ProposalCard } from './ProposalCard'
 import styles from './Chat.module.css'
 
 export const DEMO_CONTENT_NOTE = '本回答基于演示数据，不是真实新闻'
@@ -60,7 +63,8 @@ interface MessageListProps {
  * 输入 / Input: session、onRetry。
  * 输出 / Output: 可滚动的消息区。/ the scrollable message area.
  * 步骤 / Steps
- * 1. 渲染消息（用户消息带关联上下文；回复带引用与演示数据提示）。/ Render messages with context, citations, notes.
+ * 1. 渲染消息（用户消息带关联上下文；回复带引用、演示数据提示与确认卡）。
+ *    Render messages with context, citations, notes and confirmation cards.
  * 2. 按状态显示"正在回复"或"错误 + 重试"。/ Show replying or error + retry.
  * 3. 消息数或状态变化后滚到底部。/ Scroll to the bottom after changes.
  */
@@ -86,6 +90,14 @@ export function MessageList({ session, onRetry }: MessageListProps) {
             <CitationList citations={message.citations} />
           )}
           {message.usesDemoContent === true && <p className={styles.demoContentNote}>{DEMO_CONTENT_NOTE}</p>}
+          {message.proposal !== undefined && message.proposalState !== undefined && (
+            <ProposalCard
+              sessionId={session.id}
+              messageId={message.id}
+              proposal={message.proposal}
+              proposalState={message.proposalState}
+            />
+          )}
         </div>
       ))}
       {session.status === 'replying' && (

@@ -26,10 +26,13 @@
  *   成功后刷新文件夹列表、所有文件夹的文章、所有"文章所在文件夹"；不做乐观更新，提示条由界面层负责。
  *   Article memberships, set-membership, folder CRUD, note edits and remove / undo; refresh all collection
  *   data on success, no optimistic updates.
+ * - useProposedActions()（3c-2）：执行 sig 确认卡里的一项操作，以及全部执行完后刷新领域、信息源、信息流。
+ *   Run one action from sig's confirmation card, and refresh the affected data once all have run.
  * - 内部 / Internal: invalidateDomainData(queryClient)（2e-2 起也刷新信息源：归档会解除标签）、
  *   invalidateCollectionData(queryClient)（2f）。
  */
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
+import { executeAction } from '../lib/proposalActions'
 import { useApi } from './apiContext'
 import type {
   Article,
@@ -39,6 +42,7 @@ import type {
   DomainChanges,
   DomainDraft,
   EventQuery,
+  ProposedAction,
   RefreshTrigger,
   SourceChanges,
   SourceDraft,
@@ -347,6 +351,21 @@ export function useSourceMutations() {
       onSuccess,
     }),
     remove: useMutation({ mutationFn: (sourceId: string) => api.deleteSource(sourceId), onSuccess }),
+  }
+}
+
+/**
+ * 执行确认卡里的操作（3c-2）/ Run actions from a confirmation card (3c-2).
+ * 输出 / Output
+ * - run(action)：执行一项，失败时抛出错误。/ run one action; rejects on failure.
+ * - refresh()：刷新受影响的数据（不等待），一张卡全部执行完后调用一次。/ refresh affected data, once per card.
+ */
+export function useProposedActions() {
+  const api = useApi()
+  const queryClient = useQueryClient()
+  return {
+    run: (action: ProposedAction) => executeAction(api, action),
+    refresh: () => invalidateDomainData(queryClient),
   }
 }
 

@@ -3,15 +3,20 @@
  * 对话会话状态：多会话 + LRU 历史（最多 10 个），发送、重试、新对话、切换、删除。
  * 关键规则：发送时冻结"会话 ID + 阅读上下文 + 历史"，回复永远写回发出时的那个会话、关联发出时的那篇文章；
  * 重试沿用同一份历史（3b）。回复中的引用与"基于演示数据"标记随消息保存（3b）。
+ * 回复带确认卡时，卡片内容与状态也随消息保存（3c-2）；执行到一半刷新页面的卡片变为已结束、未完成的项提示核对，
+ * 不会回到待确认，避免重复执行。
  * Chat session state: multiple sessions with LRU history (max 10), plus send, retry, new, switch, delete.
  * Key rule: each send freezes its session id and reading context, so the reply always lands in the
  * session it was sent from and stays tied to the article that was open at that moment.
+ * Confirmation cards and their state are saved on the message (3c-2); a card interrupted mid-execution
+ * becomes done on reload, never pending again, so nothing runs twice.
  *
  * 包含 / Contents
  * - ChatSession、ChatSessionState、PendingChatRequest。
  * - makeSessionTitle(text)：取首条消息前 20 字作标题。/ Title from the first message.
  * - evictLeastRecentlyUsed(sessions, activeSessionId, maxSessions)：LRU 淘汰（不淘汰当前会话）。
- * - selectActiveSession(state) / selectSessionsByRecent(state)：选择器。/ selectors.
+ * - selectActiveSession(state) / selectSessionsByRecent(state) / selectMessage(state, sessionId, messageId)：选择器。
+ * - INTERRUPTED_ACTION_MESSAGE：执行中断时未完成项的提示（3c-2）。/ note on actions cut off by a reload.
  * - createChatSessionStore(options)：创建 store（注入 api、存储、时钟、ID 生成器）。
  * - chatSessionStore / useChatSessionStore(selector)：应用实例与 React 钩子。
  */
@@ -21,13 +26,14 @@ import { createJSONStorage, persist, type StateStorage } from 'zustand/middlewar
 import { createStore } from 'zustand/vanilla'
 import { buildChatHistory } from '../lib/chatHistory'
 import { api as defaultApi, type SigApi } from '../services/api'
-import type { ChatHistoryMessage, ChatMessage, ContextRef } from '../services/types'
+import type { ChatHistoryMessage, ChatMessage, ContextRef, ProposalState } from '../services/types'
 import { browserStorage } from './storage'
 
 export const MAX_CHAT_SESSIONS = 10
 export const SESSION_TITLE_MAX_CHARS = 20
 export const CHAT_STORAGE_KEY = 'sig-chat-sessions'
 export const INTERRUPTED_REPLY_MESSAGE = '回复被中断，可重试'
+export const INTERRUPTED_ACTION_MESSAGE = '执行被中断，请到「信息源与领域」核对'
 
 export type SessionStatus = 'idle' | 'replying' | 'error'
 
@@ -63,6 +69,12 @@ export interface ChatSessionState {
   startNewSession: () => void
   switchSession: (sessionId: string) => void
   deleteSession: (sessionId: string) => void
+  /** 修改一张确认卡的状态（3c-2）。/ Change one confirmation card's state (3c-2). */
+  updateProposalState: (
+    sessionId: string,
+    messageId: string,
+    change: (proposalState: ProposalState) => ProposalState,
+  ) => void
 }
 
 type PersistedChatState = Pick<ChatSessionState, 'sessions' | 'activeSessionId'>
@@ -129,17 +141,46 @@ export function selectSessionsByRecent(state: Pick<ChatSessionState, 'sessions'>
   return [...state.sessions].sort((a, b) => b.lastActiveAt.localeCompare(a.lastActiveAt))
 }
 
+/** 指定会话中的一条消息 / One message of a session, or undefined. */
+export function selectMessage(
+  state: Pick<ChatSessionState, 'sessions'>,
+  sessionId: string,
+  messageId: string,
+): ChatMessage | undefined {
+  return state.sessions
+    .find((session) => session.id === sessionId)
+    ?.messages.find((message) => message.id === messageId)
+}
+
 /**
- * 读回时处理中断 / Fix interrupted replies on rehydrate.
- * 页面刷新时仍在"回复中"的会话，改为"失败，可重试"，并保留待重试的请求。
- * Sessions still replying at reload become errors that keep their pending request for retry.
+ * 读回时处理执行中断的确认卡（3c-2）/ Fix a card interrupted mid-execution on rehydrate (3c-2).
+ * 输入 / Input: message。输出 / Output: 仍在"执行中"的卡片改为"已结束"，没有结果的项标为失败并提示核对；其他原样返回。
+ *               A card still executing becomes done, with unfinished items marked as needing a check.
+ */
+function markInterruptedProposal(message: ChatMessage): ChatMessage {
+  const { proposal, proposalState } = message
+  if (proposal === undefined || proposalState?.status !== 'executing') return message
+  const results = proposal.actions.map(
+    (_action, index) => proposalState.results[index] ?? { ok: false, message: INTERRUPTED_ACTION_MESSAGE },
+  )
+  return { ...message, proposalState: { status: 'done', results } }
+}
+
+/**
+ * 读回时处理中断 / Fix interruptions on rehydrate.
+ * 输入 / Input: 保存的会话。输出 / Output: 修正后的会话。
+ * 步骤 / Steps
+ * 1. 执行到一半的确认卡改为已结束（3c-2）。/ Interrupted cards become done (3c-2).
+ * 2. 仍在"回复中"的会话改为"失败，可重试"，并保留待重试的请求。
+ *    Sessions still replying become errors that keep their pending request for retry.
  */
 function markInterruptedSessions(sessions: ChatSession[]): ChatSession[] {
-  return sessions.map((session) =>
-    session.status === 'replying'
-      ? { ...session, status: 'error', errorMessage: INTERRUPTED_REPLY_MESSAGE }
-      : session,
-  )
+  return sessions.map((session) => {
+    const messages = session.messages.map(markInterruptedProposal) // 步骤 1 / Step 1
+    return session.status === 'replying' // 步骤 2 / Step 2
+      ? { ...session, messages, status: 'error', errorMessage: INTERRUPTED_REPLY_MESSAGE }
+      : { ...session, messages }
+  })
 }
 
 /**
@@ -170,7 +211,7 @@ export function createChatSessionStore(options: ChatSessionStoreOptions = {}) {
          * 输入 / Input: 冻结的 sessionId 与请求。/ frozen session id and request.
          * 步骤 / Steps
          * 1. 调用 api.sendChat。/ Call api.sendChat.
-         * 2. 成功：把回复（含引用与演示数据标记）追加到冻结的会话，状态回到 idle。
+         * 2. 成功：把回复（含引用、演示数据标记、待确认的确认卡）追加到冻结的会话，状态回到 idle。
          *    Success: append the reply (with citations and the demo-content flag) to the frozen session, idle.
          * 3. 失败：状态 error，保存错误信息与待重试请求。/ Failure: error with message and pending request.
          */
@@ -186,6 +227,10 @@ export function createChatSessionStore(options: ChatSessionStoreOptions = {}) {
               isDemo: reply.isDemo,
               citations: reply.citations,
               usesDemoContent: reply.usesDemoContent,
+            }
+            if (reply.proposal !== null) {
+              assistantMessage.proposal = reply.proposal
+              assistantMessage.proposalState = { status: 'pending', results: [] }
             }
             updateSession(sessionId, (session) => ({
               ...session,
@@ -303,6 +348,21 @@ export function createChatSessionStore(options: ChatSessionStoreOptions = {}) {
             set((state) => ({
               sessions: state.sessions.filter((session) => session.id !== sessionId),
               activeSessionId: state.activeSessionId === sessionId ? null : state.activeSessionId,
+            })),
+
+          /**
+           * 修改确认卡状态（3c-2）/ Change a card's state (3c-2).
+           * 输入 / Input: sessionId、messageId、change（旧状态 → 新状态）。
+           * 会话或消息已删除、消息没有确认卡时什么都不做。/ No-op if the message is gone or has no card.
+           */
+          updateProposalState: (sessionId, messageId, change) =>
+            updateSession(sessionId, (session) => ({
+              ...session,
+              messages: session.messages.map((message) =>
+                message.id === messageId && message.proposalState !== undefined
+                  ? { ...message, proposalState: change(message.proposalState) }
+                  : message,
+              ),
             })),
         }
       },

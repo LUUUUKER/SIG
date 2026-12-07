@@ -757,7 +757,7 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
      * 输出 / Output: 围绕请求上下文的预设回复，明确标注为演示、未连接模型，并说明对话管理需要连接模型（3c-1）；
      *                没有引用（与后端演示回复一致）。
      *                A canned reply about the request context, clearly marked as a demo without a model;
-     *                no citations (same as the backend demo reply).
+     *                no citations and no confirmation card (same as the backend demo reply).
      */
     async sendChat(request: ChatRequest): Promise<ChatReply> {
       await simulateLatency()
@@ -771,6 +771,7 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
         isDemo: true,
         usesDemoContent: false,
         citations: [],
+        proposal: null,
       }
     },
   }

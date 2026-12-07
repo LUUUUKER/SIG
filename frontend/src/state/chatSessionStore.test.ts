@@ -2,6 +2,7 @@
  * 概览 / Overview
  * 对话会话测试 S7–S17：发送规则、冻结上下文、状态与重试、防重复、会话创建、LRU、切换、删除、
  * 回复归属、持久化与中断恢复；S27–S28（3b）：发送时冻结历史、重试沿用同一历史、回复的引用与演示数据标记写进消息。
+ * S29（3c-2）：带确认卡的回复保存为待确认；只改指定卡片的状态；刷新后保留；执行到一半刷新 → 已结束、未完成的项提示核对。
  * Tests S7–S17: send rules, frozen context, status & retry, duplicate guard, session creation, LRU,
  * switching, deletion, reply ownership, persistence and interrupted-reply recovery.
  *
@@ -12,12 +13,14 @@
  * - makeStore()：用内存存储、假时钟、顺序 ID 创建 store。/ store with memory storage, fake clock, sequential ids.
  */
 import { describe, expect, it, vi } from 'vitest'
-import type { ChatCitation, ChatReply, ChatRequest, ContextRef } from '../services/types'
+import type { ChatCitation, ChatProposal, ChatReply, ChatRequest, ContextRef } from '../services/types'
 import {
+  INTERRUPTED_ACTION_MESSAGE,
   INTERRUPTED_REPLY_MESSAGE,
   createChatSessionStore,
   evictLeastRecentlyUsed,
   selectActiveSession,
+  selectMessage,
   selectSessionsByRecent,
   type ChatSession,
   type ChatSessionStoreOptions,
@@ -44,7 +47,14 @@ function createControllableChatApi() {
     api: { sendChat },
     pendingReplies,
     reply: (index: number, content = `回复 ${index}`, extra: Partial<ChatReply> = {}) =>
-      pendingReplies[index].resolve({ content, isDemo: true, usesDemoContent: false, citations: [], ...extra }),
+      pendingReplies[index].resolve({
+        content,
+        isDemo: true,
+        usesDemoContent: false,
+        citations: [],
+        proposal: null,
+        ...extra,
+      }),
     fail: (index: number) => pendingReplies[index].reject(new Error('网络错误')),
   }
 }
@@ -57,6 +67,7 @@ function createAutoReplyApi() {
         isDemo: true,
         usesDemoContent: false,
         citations: [],
+        proposal: null,
       }),
     ),
   }
@@ -222,6 +233,54 @@ describe('history and citations (3b)', () => {
     ]
     expect(chat.pendingReplies[1].request.history).toEqual(frozenHistory)
     expect(chat.pendingReplies[2].request).toEqual({ text: '第二问', contextRef: ARTICLE_A, history: frozenHistory })
+  })
+})
+
+describe('confirmation cards (3c-2)', () => {
+  const PROPOSAL: ChatProposal = {
+    actions: [
+      { kind: 'archive_domain', summary: '归档领域「体育」（可恢复）', targetId: 'sports', payload: null, irreversible: false },
+      { kind: 'restore_domain', summary: '恢复领域「影视」', targetId: 'film', payload: null, irreversible: false },
+    ],
+    rejected: [],
+  }
+
+  it('S29: stores a pending card, updates only that card, and never reopens an interrupted one after a reload', async () => {
+    const storage = createMemoryStorage()
+    const chat = createControllableChatApi()
+    const { store } = makeStore({ storage, api: chat.api })
+    const proposalByAttempt = [PROPOSAL, PROPOSAL, null]
+    for (const [index, proposal] of proposalByAttempt.entries()) {
+      const sending = store.getState().sendMessage(`第 ${index + 1} 问`, ARTICLE_A)
+      chat.reply(index, '请确认', { isDemo: false, proposal })
+      await sending
+    }
+    const session = selectActiveSession(store.getState())!
+    const [firstCard, secondCard, plainReply] = session.messages.filter((message) => message.role === 'assistant')
+    expect(firstCard).toMatchObject({ proposal: PROPOSAL, proposalState: { status: 'pending', results: [] } })
+    expect(plainReply).not.toHaveProperty('proposal')
+    expect(plainReply).not.toHaveProperty('proposalState')
+
+    const update = store.getState().updateProposalState
+    update(session.id, firstCard.id, () => ({ status: 'executing', results: [{ ok: true, message: null }] }))
+    update(session.id, plainReply.id, () => ({ status: 'done', results: [] })) // 没有卡片 → 无效 / no card → no-op
+    update('missing', firstCard.id, () => ({ status: 'cancelled', results: [] })) // 会话不存在 → 无效 / no-op
+    const readState = (target: typeof store, messageId: string) =>
+      selectMessage(target.getState(), session.id, messageId)?.proposalState
+    expect(readState(store, firstCard.id)?.status).toBe('executing')
+    expect(readState(store, secondCard.id)).toEqual({ status: 'pending', results: [] })
+    expect(readState(store, plainReply.id)).toBeUndefined()
+
+    const reloaded = makeStore({ storage }).store // 执行到一半"刷新" / reload mid-execution
+    expect(readState(reloaded, firstCard.id)).toEqual({
+      status: 'done',
+      results: [
+        { ok: true, message: null },
+        { ok: false, message: INTERRUPTED_ACTION_MESSAGE },
+      ],
+    })
+    expect(readState(reloaded, secondCard.id)).toEqual({ status: 'pending', results: [] })
+    expect(selectMessage(reloaded.getState(), session.id, secondCard.id)?.proposal).toEqual(PROPOSAL)
   })
 })
 
