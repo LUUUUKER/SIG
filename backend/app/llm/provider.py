@@ -9,14 +9,16 @@ LLMError with a kind; its message is user-facing Chinese and never contains keys
 
 包含 / Contents
 - LLMRole、LLMMessage：一条消息（system / user / assistant）。/ one message.
-- LLMRequest：一次调用的用途、消息与最大输出 token 数。/ purpose, messages and output cap.
-- LLMResult：回复文本、实际模型名、输入 / 输出 token 数、是否因长度上限被截断。/ the reply and usage.
+- LLMTool、LLMToolCall：可供模型调用的工具（名称、说明、JSON Schema 参数）与模型的一次工具调用（3c-1）。
+  A tool the model may call and one call it made (3c-1).
+- LLMRequest：一次调用的用途、消息、最大输出 token 数与可用工具。/ purpose, messages, output cap, tools.
+- LLMResult：回复文本、实际模型名、输入 / 输出 token 数、是否因长度上限被截断、工具调用。/ the reply and usage.
 - LLMErrorKind、LLMError：失败类型与异常。/ failure kinds and the exception.
 - LLMProvider（Protocol）：name、model、complete(request)。/ the contract.
 """
 
 from dataclasses import dataclass, field
-from typing import Literal, Protocol
+from typing import Any, Literal, Protocol
 
 LLMRole = Literal["system", "user", "assistant"]
 LLMErrorKind = Literal["not_configured", "timeout", "rate_limited", "auth", "upstream"]
@@ -31,6 +33,27 @@ class LLMMessage:
 
 
 @dataclass(frozen=True)
+class LLMTool:
+    """
+    工具 / A tool the model may call (3c-1).
+    字段 / Fields: name、description（给模型看的用途说明）、parameters（JSON Schema；严格模式下所有属性都必填、
+    不允许额外属性，可省略的字段用 null 类型表示）。/ strict JSON Schema: every property required, nullable for optional.
+    """
+
+    name: str
+    description: str
+    parameters: dict[str, Any]
+
+
+@dataclass(frozen=True)
+class LLMToolCall:
+    """模型的一次工具调用 / One tool call made by the model: tool name and parsed JSON arguments."""
+
+    name: str
+    arguments: dict[str, Any]
+
+
+@dataclass(frozen=True)
 class LLMRequest:
     """
     一次调用 / One call.
@@ -39,11 +62,13 @@ class LLMRequest:
     - purpose：用途标签，写进用量记录，例如 chat、analysis。/ usage label, e.g. chat.
     - messages：按顺序的消息；system 消息作为指令。/ ordered messages; system ones are instructions.
     - max_output_tokens：本次最多输出多少 token；None 用实现的默认值。/ output cap; None = default.
+    - tools：模型可调用的工具；为空时不提供工具（3c-1）。/ tools offered to the model (3c-1).
     """
 
     purpose: str
     messages: list[LLMMessage] = field(default_factory=list)
     max_output_tokens: int | None = None
+    tools: list[LLMTool] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -52,10 +77,11 @@ class LLMResult:
     调用结果 / Call result.
 
     字段 / Fields
-    - text：回复文本（非空）。/ reply text (non-empty).
+    - text：回复文本；有工具调用时可以为空，否则非空。/ reply text; may be empty only when there are tool calls.
     - model：供应商返回的实际模型名。/ the model the vendor reports.
     - input_tokens、output_tokens：用量；供应商没返回时为 0。/ usage, 0 when missing.
     - truncated：是否因为输出上限被截断。/ cut off by the output cap.
+    - tool_calls：模型发起的工具调用，按出现顺序（3c-1）。/ tool calls in order (3c-1).
     """
 
     text: str
@@ -63,6 +89,7 @@ class LLMResult:
     input_tokens: int
     output_tokens: int
     truncated: bool = False
+    tool_calls: list[LLMToolCall] = field(default_factory=list)
 
 
 class LLMError(Exception):

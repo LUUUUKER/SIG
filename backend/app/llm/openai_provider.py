@@ -2,7 +2,8 @@
 概览 / Overview
 ---------------
 OpenAI 实现（阶段 3a）：用官方 Python SDK 的 Responses API（client.responses.create）。system 消息合并为
-instructions，其余消息按顺序作为 input；从返回中读出文本与 token 用量。SDK 的各类异常统一转换为 LLMError，
+instructions，其余消息按顺序作为 input；从返回中读出文本与 token 用量。3c-1 起支持工具：以严格模式
+（strict）传入函数工具，从返回的 output 中读出 function_call（参数不是 JSON 对象的调用丢弃）。SDK 的各类异常统一转换为 LLMError，
 说明文字不包含密钥或 SDK 原始报错（原始报错可能带有部分密钥）。client 可以注入，测试不联网。
 OpenAI implementation via the official SDK's Responses API. System messages become `instructions`, the
 rest are sent in order as `input`; text and token usage are read from the response. SDK exceptions map
@@ -12,14 +13,15 @@ stay offline.
 包含 / Contents
 - ERROR_MESSAGES：各失败类型给用户看的说明。/ user-facing text per failure kind.
 - OpenAIProvider(api_key, model, timeout_seconds, max_output_tokens, client=None)：complete(request)。
-- 内部 / Internal: to_llm_error(error)、split_messages(messages)。
+- 内部 / Internal: to_llm_error(error)、split_messages(messages)、to_openai_tool(tool)、read_tool_calls(response)。
 """
 
+import json
 from typing import Any
 
 import openai
 
-from app.llm.provider import LLMError, LLMErrorKind, LLMMessage, LLMRequest, LLMResult
+from app.llm.provider import LLMError, LLMErrorKind, LLMMessage, LLMRequest, LLMResult, LLMTool, LLMToolCall
 
 PROVIDER_NAME = "openai"
 DEFAULT_MAX_RETRIES = 2
@@ -61,6 +63,37 @@ def split_messages(messages: list[LLMMessage]) -> tuple[str | None, list[dict[st
     return ("\n\n".join(system_parts) if system_parts else None), conversation
 
 
+def to_openai_tool(tool: LLMTool) -> dict[str, Any]:
+    """工具 → Responses API 的函数工具（严格模式）/ A strict function tool for the Responses API."""
+    return {
+        "type": "function",
+        "name": tool.name,
+        "description": tool.description,
+        "parameters": tool.parameters,
+        "strict": True,
+    }
+
+
+def read_tool_calls(response: Any) -> list[LLMToolCall]:
+    """
+    读出工具调用 / Read tool calls.
+    输入 / Input: response（SDK 返回对象）。
+    输出 / Output: output 中 type 为 function_call 的项，按顺序转为 LLMToolCall；arguments 不是 JSON 对象的丢弃。
+                   function_call items in order; ones whose arguments are not a JSON object are dropped.
+    """
+    tool_calls: list[LLMToolCall] = []
+    for item in getattr(response, "output", None) or []:
+        if getattr(item, "type", None) != "function_call":
+            continue
+        try:
+            arguments = json.loads(getattr(item, "arguments", "") or "")
+        except json.JSONDecodeError:
+            continue
+        if isinstance(arguments, dict):
+            tool_calls.append(LLMToolCall(name=getattr(item, "name", ""), arguments=arguments))
+    return tool_calls
+
+
 class OpenAIProvider:
     """
     OpenAI 供应商 / OpenAI provider.
@@ -92,9 +125,10 @@ class OpenAIProvider:
         """
         调用模型 / Call the model.
         步骤 / Steps
-        1. 拆分消息为 instructions 与 input；确定输出上限（请求优先，否则默认）。/ Build the call.
+        1. 拆分消息为 instructions 与 input；确定输出上限（请求优先，否则默认）；有工具时附上（严格模式）。
+           Build the call, adding strict tools when present.
         2. 调用 client.responses.create；SDK 异常 → LLMError。/ Call; map SDK errors.
-        3. 读出 output_text；为空 → upstream 错误。/ Read the text; empty → upstream error.
+        3. 读出 output_text 与工具调用；两者都没有 → upstream 错误。/ Read text and tool calls; neither → upstream error.
         4. 读出 usage（缺失按 0）与是否因长度截断（status = incomplete）。/ Read usage and truncation.
         """
         instructions, conversation = split_messages(request.messages)  # 步骤 1 / Step 1
@@ -105,12 +139,15 @@ class OpenAIProvider:
         }
         if instructions is not None:
             arguments["instructions"] = instructions
+        if request.tools:
+            arguments["tools"] = [to_openai_tool(tool) for tool in request.tools]
         try:
             response = self._client.responses.create(**arguments)  # 步骤 2 / Step 2
         except openai.OpenAIError as error:
             raise to_llm_error(error) from None
         text = (getattr(response, "output_text", "") or "").strip()  # 步骤 3 / Step 3
-        if text == "":
+        tool_calls = read_tool_calls(response)
+        if text == "" and not tool_calls:
             raise LLMError("upstream", "模型没有返回内容，请重试")
         usage = getattr(response, "usage", None)  # 步骤 4 / Step 4
         return LLMResult(
@@ -119,4 +156,5 @@ class OpenAIProvider:
             input_tokens=(getattr(usage, "input_tokens", None) or 0) if usage is not None else 0,
             output_tokens=(getattr(usage, "output_tokens", None) or 0) if usage is not None else 0,
             truncated=getattr(response, "status", None) == "incomplete",
+            tool_calls=tool_calls,
         )

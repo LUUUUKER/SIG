@@ -6,18 +6,23 @@
   材料文本带编号、演示标记、来源、要点、深度分析；只有存在演示材料时才写演示警告；无材料时写明并附说明。
 - CI1：extract_citations——有效编号保留并按首次出现排序、重复只算一次；不存在的编号（含 [0]）从正文删除；
   没有编号时返回原文与空列表。
+- CP2（3c-1）：给了管理清单 → 第三条 system 为清单文本、附 7 个管理工具（参数均为严格模式：全部必填、无额外属性），
+  规则第 6 条要求用工具提出修改并等确认；没给清单 → 没有工具。
 Request assembly and citation parsing tests.
 
 包含 / Contents
 - 辅助 / Helpers: material(...)、chat_request(...)。
 """
 
+import uuid
 from datetime import UTC, datetime
 from typing import Any
 
 from app.schemas.chat import ChatRequestIn
 from app.services.chat_context import EVENTS_NOTE, ChatContext, ChatMaterial
+from app.services.chat_management import DomainEntry, ManagementSnapshot, render_snapshot
 from app.services.chat_prompt import DEMO_WARNING, SYSTEM_RULES, build_llm_request
+from app.services.chat_tools import MANAGEMENT_TOOLS
 from app.services.citations import Citation, extract_citations
 
 NOW = datetime(2026, 12, 2, 19, 0, tzinfo=UTC)  # 洛杉矶 2026-12-02 11:00
@@ -102,3 +107,34 @@ def test_extract_citations_keeps_known_numbers_in_first_seen_order() -> None:
     ]
     assert extract_citations("没有引用。", materials) == ("没有引用。", [])
     assert extract_citations("材料为空 [1]", []) == ("材料为空", [])
+
+
+def test_build_llm_request_adds_the_snapshot_and_management_tools() -> None:
+    """CP2"""
+    snapshot = ManagementSnapshot(
+        domains=[DomainEntry(ref="D1", id=uuid.uuid4(), name="AI", mark="✳", description="", archived=False)], sources=[]
+    )
+    context = ChatContext(kind="feed", label="为你精选", materials=[material(1)])
+
+    request = build_llm_request(chat_request("把 AI 归档"), context, NOW, snapshot)
+
+    assert [message.role for message in request.messages] == ["system", "system", "system", "user"]
+    assert request.messages[2].content == render_snapshot(snapshot)
+    assert "调用对应的工具提出修改" in request.messages[0].content and "确认执行" in request.messages[0].content
+    assert [tool.name for tool in request.tools] == [
+        "create_domain",
+        "update_domain",
+        "archive_domain",
+        "restore_domain",
+        "create_source",
+        "update_source",
+        "delete_source",
+    ]
+    assert request.tools == MANAGEMENT_TOOLS
+    for tool in request.tools:
+        schema = tool.parameters
+        assert schema["type"] == "object" and schema["additionalProperties"] is False, tool.name
+        assert schema["required"] == list(schema["properties"]), tool.name
+
+    assert build_llm_request(chat_request("你好"), context, NOW).tools == []
+

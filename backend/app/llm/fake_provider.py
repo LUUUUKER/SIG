@@ -5,18 +5,31 @@
 方便断言提示词。不联网、不产生费用。
 A fake LLM for tests: returns canned replies in order (repeating the last one) or always raises a preset
 LLMError, and records every request so tests can assert on prompts. Offline and free.
+3c-1：预设回复也可以是 FakeReply(text, tool_calls)，用来模拟模型的工具调用。/ replies may carry tool calls.
 
 包含 / Contents
+- FakeReply(text="", tool_calls=[])：带工具调用的预设回复（3c-1）。/ a canned reply with tool calls.
 - FakeLLMProvider(replies=None, error=None, model="fake-model", input_tokens=10, output_tokens=5)。
 """
 
-from app.llm.provider import LLMError, LLMRequest, LLMResult
+from dataclasses import dataclass, field
+
+from app.llm.provider import LLMError, LLMRequest, LLMResult, LLMToolCall
+
+
+@dataclass(frozen=True)
+class FakeReply:
+    """带工具调用的预设回复 / A canned reply that may include tool calls."""
+
+    text: str = ""
+    tool_calls: list[LLMToolCall] = field(default_factory=list)
 
 
 class FakeLLMProvider:
     """
     假模型 / Fake provider.
-    输入 / Input: replies（预设回复，默认 ["假回复"]）、error（设置后每次都抛出）、model、每次报告的 token 数。
+    输入 / Input: replies（预设回复：字符串或 FakeReply，默认 ["假回复"]）、error（设置后每次都抛出）、model、
+    每次报告的 token 数。/ canned replies (str or FakeReply), a preset error, model and token counts.
     属性 / Attributes: requests —— 收到的请求列表。/ the requests received.
     """
 
@@ -24,7 +37,7 @@ class FakeLLMProvider:
 
     def __init__(
         self,
-        replies: list[str] | None = None,
+        replies: list[str | FakeReply] | None = None,
         error: LLMError | None = None,
         model: str = "fake-model",
         input_tokens: int = 10,
@@ -32,7 +45,7 @@ class FakeLLMProvider:
     ) -> None:
         self.model = model
         self.requests: list[LLMRequest] = []
-        self._replies = list(replies) if replies else ["假回复"]
+        self._replies: list[str | FakeReply] = list(replies) if replies else ["假回复"]
         self._error = error
         self._input_tokens = input_tokens
         self._output_tokens = output_tokens
@@ -46,8 +59,13 @@ class FakeLLMProvider:
         self.requests.append(request)  # 步骤 1 / Step 1
         if self._error is not None:
             raise self._error  # 步骤 2 / Step 2
-        text = self._replies[min(self._next_index, len(self._replies) - 1)]  # 步骤 3 / Step 3
+        reply = self._replies[min(self._next_index, len(self._replies) - 1)]  # 步骤 3 / Step 3
         self._next_index += 1
+        fake_reply = reply if isinstance(reply, FakeReply) else FakeReply(text=reply)
         return LLMResult(
-            text=text, model=self.model, input_tokens=self._input_tokens, output_tokens=self._output_tokens
+            text=fake_reply.text,
+            model=self.model,
+            input_tokens=self._input_tokens,
+            output_tokens=self._output_tokens,
+            tool_calls=list(fake_reply.tool_calls),
         )

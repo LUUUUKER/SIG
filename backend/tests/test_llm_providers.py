@@ -8,6 +8,9 @@
 - LP3：SDK 异常 → LLMError：超时 → timeout、429 → rate_limited、401 / 403 → auth、连接失败与 500 → upstream；
   错误说明不含密钥，也不带原始异常链。
 - CF1：build_llm_provider——没有 key、没有模型名、key 为空白 → None；都有 → OpenAIProvider；repr 不显示密钥。
+- LP1+（3c-1）：FakeReply 可带工具调用，普通字符串回复没有工具调用。
+- LP4（3c-1）：请求带工具 → 以严格模式的函数工具发送；返回中的 function_call 读成 LLMToolCall（参数不是 JSON 对象的丢弃）；
+  只有工具调用、没有文字时不报错；文字为空且没有有效工具调用 → upstream 错误。
 LLM adapter tests, all offline: the fake, the OpenAI provider with an injected client, error mapping
 and the factory.
 
@@ -24,9 +27,9 @@ import pytest
 
 from app.core.config import Settings
 from app.llm.factory import build_llm_provider
-from app.llm.fake_provider import FakeLLMProvider
+from app.llm.fake_provider import FakeLLMProvider, FakeReply
 from app.llm.openai_provider import ERROR_MESSAGES, OpenAIProvider
-from app.llm.provider import LLMError, LLMMessage, LLMRequest
+from app.llm.provider import LLMError, LLMMessage, LLMRequest, LLMTool, LLMToolCall
 
 SECRET_KEY = "sk-test-secret-123456"
 DATABASE_URL = "postgresql+psycopg://sig:secret@db:5432/sig"
@@ -200,3 +203,53 @@ def test_build_llm_provider_needs_both_key_and_model_and_hides_the_key(monkeypat
     assert settings.llm_timeout_seconds == 30 and settings.llm_max_output_tokens == 800
     assert SECRET_KEY not in repr(provider)
     assert SECRET_KEY not in repr(settings) and SECRET_KEY not in str(settings)
+
+
+def test_fake_provider_can_return_tool_calls() -> None:
+    """LP1+"""
+    archive = LLMToolCall(name="archive_domain", arguments={"domain": "D6"})
+    provider = FakeLLMProvider(replies=[FakeReply(tool_calls=[archive]), "文字回复"])
+
+    first, second = provider.complete(REQUEST), provider.complete(REQUEST)
+
+    assert (first.text, first.tool_calls) == ("", [archive])
+    assert (second.text, second.tool_calls) == ("文字回复", [])
+
+
+def test_openai_provider_sends_strict_tools_and_reads_tool_calls() -> None:
+    """LP4"""
+    parameters = {"type": "object", "properties": {"domain": {"type": "string"}}, "required": ["domain"], "additionalProperties": False}
+    request = LLMRequest(purpose="chat", messages=[LLMMessage("user", "把体育归档")], tools=[LLMTool("archive_domain", "归档领域", parameters)])
+    response = SimpleNamespace(
+        output_text="",
+        model="m",
+        usage=None,
+        status="completed",
+        output=[
+            SimpleNamespace(type="reasoning"),
+            SimpleNamespace(type="function_call", name="archive_domain", arguments='{"domain": "D6"}'),
+            SimpleNamespace(type="function_call", name="broken", arguments="{not json"),
+            SimpleNamespace(type="function_call", name="not_an_object", arguments="[1, 2]"),
+        ],
+    )
+    responses = FakeResponses(response)
+
+    result = make_provider(responses).complete(request)
+
+    assert responses.calls[0]["tools"] == [
+        {"type": "function", "name": "archive_domain", "description": "归档领域", "parameters": parameters, "strict": True}
+    ]
+    assert result.text == ""
+    assert result.tool_calls == [LLMToolCall(name="archive_domain", arguments={"domain": "D6"})]
+
+    only_broken = SimpleNamespace(
+        output_text=" ",
+        model="m",
+        usage=None,
+        status="completed",
+        output=[SimpleNamespace(type="function_call", name="broken", arguments="{not json")],
+    )
+    with pytest.raises(LLMError) as raised:
+        make_provider(FakeResponses(only_broken)).complete(request)
+    assert raised.value.kind == "upstream"
+

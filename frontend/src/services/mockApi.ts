@@ -754,7 +754,8 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
 
     /**
      * 演示对话 / Demo chat.
-     * 输出 / Output: 围绕请求上下文的预设回复，明确标注为演示、未连接模型；没有引用（与后端演示回复一致）。
+     * 输出 / Output: 围绕请求上下文的预设回复，明确标注为演示、未连接模型，并说明对话管理需要连接模型（3c-1）；
+     *                没有引用（与后端演示回复一致）。
      *                A canned reply about the request context, clearly marked as a demo without a model;
      *                no citations (same as the backend demo reply).
      */
@@ -766,7 +767,7 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
           ? `我们正在讨论「${request.contextRef.label}」。`
           : `当前关联：${request.contextRef.label}。`
       return {
-        content: `${intro}\n\n可以从事实依据、背景和潜在影响三个角度继续展开，并回到原始来源核对。\n\n（演示回复：尚未连接模型。）`,
+        content: `${intro}\n\n可以从事实依据、背景和潜在影响三个角度继续展开，并回到原始来源核对。\n\n（演示回复：尚未连接模型。）\n对话管理信息源与领域需要连接模型，现在请在左栏「信息源与领域」管理页操作。`,
         isDemo: true,
         usesDemoContent: false,
         citations: [],
