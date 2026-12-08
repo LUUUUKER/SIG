@@ -2,7 +2,7 @@
 
 > 维护规则：开发命令、端口、启动方式有任何变化，都要同步更新本文件。
 >
-> 最近更新：2026-12-03 · 阶段 3b：填了 OpenAI key 后 sig 对话调用真实模型（说明见第 2 节）。此前 · 阶段 3a：新增迁移 `0002`（拉代码后跑 `alembic upgrade head`）、大模型配置（`.env` 中的 `OPENAI_*`，可不填）与月度用量命令。此前 · 阶段 2d-2：`pnpm dev` 改连真实后端（需先启动后端）；演示数据模式与集成测试命令；e2e 端口 5175 / 5174 / 8002。
+> 最近更新：2026-12-07 · 阶段 4a：新增迁移 `0003` 与抓取命令（第 5 节）；后端新增依赖，拉代码后跑 `uv sync`。此前 · 2026-12-03 · 阶段 3b：填了 OpenAI key 后 sig 对话调用真实模型（说明见第 2 节）。此前 · 阶段 3a：新增迁移 `0002`（拉代码后跑 `alembic upgrade head`）、大模型配置（`.env` 中的 `OPENAI_*`，可不填）与月度用量命令。此前 · 阶段 2d-2：`pnpm dev` 改连真实后端（需先启动后端）；演示数据模式与集成测试命令；e2e 端口 5175 / 5174 / 8002。
 
 ## 1. 概览
 
@@ -46,7 +46,7 @@ open -a Docker
 docker compose up -d db
 docker compose ps                     # db 显示 healthy 即可
 
-# 3. 把数据库表结构升级到最新（拉了新代码后尤其要跑；3a 起最新为 0002）
+# 3. 把数据库表结构升级到最新（拉了新代码后尤其要跑；4a 起最新为 0003）
 cd backend && uv run alembic upgrade head
 
 # 4. 写入 / 补齐演示数据（重复执行不会产生重复数据）
@@ -95,6 +95,11 @@ cd backend && uv run alembic downgrade base
 
 # 查看某月大模型用量（UTC；不写 --month 为本月）：调用次数、失败次数、输入 / 输出 token
 cd backend && uv run python -m app.scripts.llm_usage --month 2026-12
+
+# 真实信息源（4a）：添加 14 个推荐的 RSS 源（重复运行不会重复添加），再抓取一次
+# 只存进 raw_items 表，不调用模型、不花钱，网页暂无变化；结果也显示在管理页的"上次抓取"
+cd backend && uv run python -m app.scripts.add_starter_sources
+cd backend && uv run python -m app.scripts.fetch_sources
 
 # 彻底清空开发库重来（会删除全部开发数据！）
 docker compose down -v && docker compose up -d db

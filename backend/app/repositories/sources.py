@@ -6,6 +6,7 @@
 包含 / Contents
 - list_all(session)：全部信息源（预加载领域标签），按名称排序。/ all sources with tags, by name.
 - get(session, source_id)：按 ID 取信息源（含标签），不存在返回 None。/ one source or None.
+- list_fetchable(session)：启用且类型为 rss 的信息源，按名称排序（4a）。/ enabled RSS sources, by name (4a).
 - url_taken(session, url, exclude_id)：是否有其他信息源使用该 url。/ URL clash check.
 """
 
@@ -27,6 +28,12 @@ def get(session: Session, source_id: uuid.UUID) -> Source | None:
     """按 ID 取信息源 / Get a source by id, tags loaded."""
     statement = select(Source).where(Source.id == source_id).options(selectinload(Source.domains))
     return session.scalars(statement).one_or_none()
+
+
+def list_fetchable(session: Session) -> list[Source]:
+    """可抓取的信息源：启用且为 RSS（4a）/ Enabled RSS sources ordered by name (4a)."""
+    statement = select(Source).where(Source.enabled.is_(True), Source.kind == "rss").order_by(Source.name, Source.url)
+    return list(session.scalars(statement))
 
 
 def url_taken(session: Session, url: str, exclude_id: uuid.UUID | None = None) -> bool:

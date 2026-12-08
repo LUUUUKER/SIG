@@ -7,7 +7,8 @@
  * Vite proxy during development.
  *
  * 包含 / Contents
- * - HttpApiOptions：baseUrl（默认 ''）、fetchImpl（默认全局 fetch，测试可替换）、timeoutMs（默认 20 秒）。
+ * - HttpApiOptions：baseUrl（默认 ''）、fetchImpl（默认全局 fetch，测试可替换）、timeoutMs（默认 20 秒）、
+ *   modelTimeoutMs（4a：等待模型的请求——聊天与深度分析，默认 75 秒）。/ model-backed requests wait longer (4a).
  * - createHttpApi(options)：返回 SigApi。/ returns a SigApi.
  *   2e-1 新增领域管理：GET /api/domains?includeArchived=true、POST /api/domains、PATCH / DELETE /api/domains/:id、
  *   POST /api/domains/:id/restore、PUT /api/domains/order {ids}。
@@ -18,7 +19,7 @@
  * - 内部 / Internal
  *   - segment(id)：路径片段编码。/ encode a path segment.
  *   - toApiError(response)：失败响应 → NotFoundError / ApiError。/ failed response → error.
- *   - request(method, path, body?)：发请求、超时、错误翻译、解析 JSON（204 返回 undefined）。
+ *   - request(method, path, body?, maxWaitMs?)：发请求、超时、错误翻译、解析 JSON（204 返回 undefined）。
  */
 import type { SigApi } from './api'
 import { ApiError, NotFoundError } from './errors'
@@ -36,6 +37,8 @@ import type {
 } from './types'
 
 export const DEFAULT_TIMEOUT_MS = 20_000
+/** 长于后端等模型的最坏情况（30 秒 × 2 次）。/ Longer than the backend's worst case (2 × 30 s). */
+export const MODEL_TIMEOUT_MS = 75_000
 export const NETWORK_ERROR_MESSAGE = '无法连接服务器，请确认后端已启动'
 export const TIMEOUT_ERROR_MESSAGE = '请求超时，请重试'
 export const INVALID_RESPONSE_MESSAGE = '服务器返回了无法识别的数据'
@@ -52,6 +55,8 @@ export interface HttpApiOptions {
   fetchImpl?: typeof fetch
   /** 单次请求最长等待毫秒数。/ Max milliseconds per request. */
   timeoutMs?: number
+  /** 等待模型的请求（聊天、深度分析）最长等待毫秒数。/ Max milliseconds for model-backed requests. */
+  modelTimeoutMs?: number
 }
 
 type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
@@ -94,10 +99,11 @@ export function createHttpApi(options: HttpApiOptions = {}): SigApi {
   const baseUrl = options.baseUrl ?? ''
   const fetchImpl = options.fetchImpl ?? ((input, init) => fetch(input, init))
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS
+  const modelTimeoutMs = options.modelTimeoutMs ?? MODEL_TIMEOUT_MS
 
   /**
    * 发请求 / Send a request.
-   * 输入 / Input: method、path（以 /api 开头）、body（可选，按 JSON 发送）。
+   * 输入 / Input: method、path（以 /api 开头）、body（可选，按 JSON 发送）、maxWaitMs（默认 timeoutMs）。
    * 输出 / Output: 解析后的 JSON；204 时为 undefined。
    * 步骤 / Steps
    * 1. 拼网址，启动超时计时器（到时中止请求）。/ Build the URL and arm the timeout.
@@ -106,9 +112,14 @@ export function createHttpApi(options: HttpApiOptions = {}): SigApi {
    * 4. 204 → undefined；否则解析 JSON，解析失败 → "无法识别的数据"。/ Parse the body.
    * 5. 无论成败都清除计时器。/ Always clear the timer.
    */
-  async function request<T>(method: HttpMethod, path: string, body?: unknown): Promise<T> {
+  async function request<T>(
+    method: HttpMethod,
+    path: string,
+    body?: unknown,
+    maxWaitMs: number = timeoutMs,
+  ): Promise<T> {
     const controller = new AbortController() // 步骤 1 / Step 1
-    const timer = setTimeout(() => controller.abort(), timeoutMs)
+    const timer = setTimeout(() => controller.abort(), maxWaitMs)
     const init: RequestInit = { method, signal: controller.signal, headers: { Accept: 'application/json' } }
     if (body !== undefined) {
       init.headers = { Accept: 'application/json', 'Content-Type': 'application/json' }
@@ -150,7 +161,7 @@ export function createHttpApi(options: HttpApiOptions = {}): SigApi {
     getFeed: () => request<Feed>('GET', '/api/feed'),
     getArticle: (articleId) => request<Article>('GET', `/api/articles/${segment(articleId)}`),
     getArticleAnalysis: (articleId) =>
-      request<ArticleAnalysis>('GET', `/api/articles/${segment(articleId)}/analysis`),
+      request<ArticleAnalysis>('GET', `/api/articles/${segment(articleId)}/analysis`, undefined, modelTimeoutMs),
     listCollections: () => request<Collection[]>('GET', '/api/collections'),
     listCollectionItems: (collectionId) =>
       request<CollectionItem[]>('GET', `/api/collections/${segment(collectionId)}/items`),
@@ -178,6 +189,6 @@ export function createHttpApi(options: HttpApiOptions = {}): SigApi {
     startRefresh: (trigger) => request<RefreshRun>('POST', '/api/refresh-runs', { trigger }),
     getRefreshStatus: (runId) => request<RefreshRun>('GET', `/api/refresh-runs/${segment(runId)}`),
     searchEvents: (query) => request<EventSearchResult>('POST', '/api/events/search', query),
-    sendChat: (chatRequest) => request<ChatReply>('POST', '/api/chat', chatRequest),
+    sendChat: (chatRequest) => request<ChatReply>('POST', '/api/chat', chatRequest, modelTimeoutMs),
   }
 }

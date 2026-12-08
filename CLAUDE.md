@@ -37,6 +37,17 @@ SIG 是个人使用的 AI 新闻与活动阅读空间，助手名为 sig。设�
 - 阶段 2 数据：演示种子 + 演示采集器（DemoCollector），阶段 4 换成真实采集；看过的事件 / 上次访问 / 主题暂留浏览器本地；演示对话回复移到后端 `POST /api/chat`；后端测试用同一 Postgres 容器中的独立库 `sig_test`。
 - 开发环境：数据库用 Docker（数据在 Docker 数据卷 `sig_pgdata`，不在项目文件夹），后端用 `uv run uvicorn --reload` 直接本机运行；最终数据库放云端托管 PostgreSQL，只需改 `DATABASE_URL`。
 
+## 已确认决策（2026-12-07，阶段 4）
+
+- **分批**：4a RSS 抓取与 `raw_items` → 4b AI 筛选与撰写（真实新闻上线）→ 4c 事件聚类与「更新」→ 4d 真实深度分析。每步单独存盘，一个源或一条失败不影响其他。
+- **模型**：用 ChatGPT Pro 订阅每月附送的 API 额度（仍走 API key，不开自动充值）；筛选与聚类用便宜模型（gpt-6-luna），撰写、深度分析、聊天用 gpt-6.2-sol，流水线与聊天的模型分开配置。
+- **同一事件**：向量（pgvector）找出相近的旧事件，再由 AI 判断；没有新内容只给原文章加来源链接，重大进展另成一篇并标「更新」。
+- **原文**：列表摘要优先用 RSS 内容；通过筛选但 RSS 正文太短（约 300 字符以内）的，抓一次原文再写，抓不到就只写一句话、不编造。打开详情时抓原文写深度分析，抓不到就注明。不绕付费墙。
+- **每源上限**：每次最多存最新 20 条，4b 上线后看是否漏掉重要内容再调。
+- **精选文章**：信息流只显示最近 14 天（收藏的永久保留）；抓取时回看 7 天。
+- **演示 / 真实**：用单独的开关切换，默认演示，填了 key 也不会自动开始抓取；切到真实时用脚本清掉未收藏的演示文章与演示信息源。
+- **定时更新**（APScheduler）推迟到阶段 6。
+
 ## 协作规则
 
 - 中文沟通，代码与专有名词用英文。
@@ -56,6 +67,7 @@ docker compose up -d db                                   # 只启动数据库�
 cd backend && uv run alembic upgrade head                 # 升级表结构
 cd backend && uv run python -m app.scripts.seed_demo      # 写入演示数据（--reset 刷新时间）
 cd backend && uv run python -m app.scripts.llm_usage      # 大模型月度用量（--month YYYY-MM）
+cd backend && uv run python -m app.scripts.fetch_sources   # 抓取一次 RSS（add_starter_sources 添加推荐源）
 cd backend && uv run uvicorn app.main:app --reload --port 8001   # 后端 :8001
 cd backend && uv run pytest                               # 后端测试（需要 db 在运行）
 cd frontend && pnpm dev | pnpm test | pnpm test:e2e | pnpm test:integration   # 前端（dev 连后端；integration 需 db）

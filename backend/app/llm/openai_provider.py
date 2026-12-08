@@ -24,7 +24,9 @@ import openai
 from app.llm.provider import LLMError, LLMErrorKind, LLMMessage, LLMRequest, LLMResult, LLMTool, LLMToolCall
 
 PROVIDER_NAME = "openai"
-DEFAULT_MAX_RETRIES = 2
+# 4a 起由 2 改为 1：最坏 30 秒 × 2 次，短于前端等待模型的 75 秒，避免界面已报超时、后端仍在重试计费。
+# 1 since 4a: at worst 2 × 30 s, under the frontend's 75 s wait, so no billed retries after the UI gave up.
+DEFAULT_MAX_RETRIES = 1
 
 ERROR_MESSAGES: dict[LLMErrorKind, str] = {
     "not_configured": "尚未配置模型：请在后端 .env 中填写 OPENAI_API_KEY 与 OPENAI_MODEL",

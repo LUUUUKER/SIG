@@ -11,6 +11,7 @@
  *   saveToCollection 不带备注时无请求体，带备注时为 {note}；文章所在文件夹的两个方法返回 collectionIds 数组；
  *   sendChat 的请求体带 history（3b）。/ sendChat sends its history (3b).
  * - HA2：成功响应——JSON 原样返回、204 → undefined、202 与 200 都算成功；文章所在文件夹取出 collectionIds（2f）。/ success handling.
+ * - HA5（4a）：聊天与深度分析最多等 75 秒，其他请求 20 秒。/ model-backed requests wait 75 s, others 20 s.
  * - HA3：失败响应——404 / 409 / 500 / 非 JSON / 网络失败 / 超时 / 无法解析的成功响应。/ failure handling.
  */
 import { describe, expect, it, vi } from 'vitest'
@@ -302,6 +303,38 @@ describe('httpApi failure handling', () => {
 
     expect(error).toBeInstanceOf(ApiError)
     expect((error as ApiError).message).toBe(TIMEOUT_ERROR_MESSAGE)
+  })
+
+  it('HA5: chat and analysis wait 75 seconds for the model, other requests 20', async () => {
+    vi.useFakeTimers()
+    try {
+      const fetchImpl = vi.fn<typeof fetch>(
+        (_input, init) =>
+          new Promise<Response>((_resolve, reject) => {
+            init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')))
+          }),
+      )
+      const api = createHttpApi({ fetchImpl })
+      const timedOut: string[] = []
+      const track = (name: string, pending: Promise<unknown>) =>
+        pending.catch((error: Error) => {
+          if (error.message === TIMEOUT_ERROR_MESSAGE) timedOut.push(name)
+        })
+      void track('feed', api.getFeed())
+      void track('chat', api.sendChat(CHAT_REQUEST))
+      void track('analysis', api.getArticleAnalysis('article-1'))
+
+      await vi.advanceTimersByTimeAsync(19_999)
+      expect(timedOut).toEqual([])
+      await vi.advanceTimersByTimeAsync(1)
+      expect(timedOut).toEqual(['feed'])
+      await vi.advanceTimersByTimeAsync(54_999)
+      expect(timedOut).toEqual(['feed'])
+      await vi.advanceTimersByTimeAsync(1)
+      expect(timedOut).toEqual(['feed', 'chat', 'analysis'])
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('HA3: a 2xx response that is not JSON is reported as unrecognised data', async () => {
