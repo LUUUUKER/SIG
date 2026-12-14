@@ -12,6 +12,8 @@ extra query per article (the N+1 problem).
 - get(session, article_id)：按 ID 取文章（含关系），不存在返回 None。/ one article or None.
 - list_cluster_siblings(session, article, limit)：同一事件聚类中的其他文章（排除归档领域，最新在前；3b）。
   Other articles in the same event cluster, archived domains excluded, newest first (3b).
+- article_id_for_url(session, url)：已有哪篇文章用这个原文网址（4b-1，用来避免同一网址写两篇）。
+  The article already linked to this URL, if any (4b-1, avoids writing the same URL twice).
 """
 
 from datetime import datetime
@@ -20,7 +22,7 @@ from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session, joinedload, selectinload
 from sqlalchemy.orm.interfaces import LoaderOption
 
-from app.models import Article, Domain
+from app.models import Article, ArticleSource, Domain
 
 
 def with_relations() -> list[LoaderOption]:
@@ -72,3 +74,13 @@ def list_cluster_siblings(session: Session, article: Article, limit: int) -> lis
         .limit(limit)
     )
     return list(session.scalars(statement).unique())
+
+
+def article_id_for_url(session: Session, url: str) -> str | None:
+    """
+    已有文章 / Existing article for a URL.
+    输入 / Input: url（原文网址，按原样比较）。/ compared as is.
+    输出 / Output: 任意一篇带这个原文链接的文章 ID；没有 → None。/ an article id or None.
+    """
+    statement = select(ArticleSource.article_id).where(ArticleSource.url == url).limit(1)
+    return session.scalars(statement).first()

@@ -7,10 +7,15 @@
   读出文本（去空白）、实际模型名、token 数；status=incomplete → truncated；usage 缺失按 0；空文本 → upstream 错误。
 - LP3：SDK 异常 → LLMError：超时 → timeout、429 → rate_limited、401 / 403 → auth、连接失败与 500 → upstream；
   错误说明不含密钥，也不带原始异常链。
-- CF1：build_llm_provider——没有 key、没有模型名、key 为空白 → None；都有 → OpenAIProvider；repr 不显示密钥。
+- CF1：build_llm_provider——没有 key、没有模型名、key 为空白 → None；都有 → OpenAIProvider；repr 不显示密钥；
+  默认超时 30 秒、输出上限 4000（4b-1 起）。
 - LP1+（3c-1）：FakeReply 可带工具调用，普通字符串回复没有工具调用。
 - LP4（3c-1）：请求带工具 → 以严格模式的函数工具发送；返回中的 function_call 读成 LLMToolCall（参数不是 JSON 对象的丢弃）；
   只有工具调用、没有文字时不报错；文字为空且没有有效工具调用 → upstream 错误。
+- LP5（4b-1）：请求带 response_format → 以严格模式的 text.format（json_schema）发送，不带时不发送；parse_json_object
+  读出对象；被截断、不是 JSON、不是对象 → InvalidOutputError；假模型可返回被截断的回答，也可按顺序抛出预设的 LLMError。
+- CF2（4b-1）：筛选、撰写、聊天各用各的模型配置，没填（或空白）就用 OPENAI_MODEL；只填了筛选模型时只有筛选可用；
+  筛选门槛默认 5，超出 0–10 报错。
 LLM adapter tests, all offline: the fake, the OpenAI provider with an injected client, error mapping
 and the factory.
 
@@ -24,12 +29,25 @@ from typing import Any
 import httpx2
 import openai
 import pytest
+from pydantic import ValidationError
 
 from app.core.config import Settings
 from app.llm.factory import build_llm_provider
 from app.llm.fake_provider import FakeLLMProvider, FakeReply
 from app.llm.openai_provider import ERROR_MESSAGES, OpenAIProvider
-from app.llm.provider import LLMError, LLMMessage, LLMRequest, LLMTool, LLMToolCall
+from app.llm.provider import (
+    NOT_JSON_MESSAGE,
+    TRUNCATED_MESSAGE,
+    InvalidOutputError,
+    LLMError,
+    LLMMessage,
+    LLMRequest,
+    LLMResponseFormat,
+    LLMResult,
+    LLMTool,
+    LLMToolCall,
+    parse_json_object,
+)
 
 SECRET_KEY = "sk-test-secret-123456"
 DATABASE_URL = "postgresql+psycopg://sig:secret@db:5432/sig"
@@ -200,7 +218,7 @@ def test_build_llm_provider_needs_both_key_and_model_and_hides_the_key(monkeypat
 
     assert isinstance(provider, OpenAIProvider)
     assert provider.model == "configured-model"
-    assert settings.llm_timeout_seconds == 30 and settings.llm_max_output_tokens == 800
+    assert settings.llm_timeout_seconds == 30 and settings.llm_max_output_tokens == 4000
     assert SECRET_KEY not in repr(provider)
     assert SECRET_KEY not in repr(settings) and SECRET_KEY not in str(settings)
 
@@ -253,3 +271,67 @@ def test_openai_provider_sends_strict_tools_and_reads_tool_calls() -> None:
         make_provider(FakeResponses(only_broken)).complete(request)
     assert raised.value.kind == "upstream"
 
+
+
+def test_structured_output_is_sent_strictly_and_parsed_safely() -> None:
+    """LP5"""
+    response_format = LLMResponseFormat(
+        name="verdict",
+        schema={"type": "object", "additionalProperties": False, "required": ["ok"], "properties": {"ok": {"type": "boolean"}}},
+    )
+    responses = FakeResponses(SimpleNamespace(output_text=' {"ok": true} ', model="m", usage=None, status="completed"))
+    provider = make_provider(responses)
+
+    result = provider.complete(LLMRequest(purpose="news_filter", messages=[LLMMessage("user", "判断")], response_format=response_format))
+    provider.complete(REQUEST)
+
+    assert responses.calls[0]["text"] == {
+        "format": {"type": "json_schema", "name": "verdict", "schema": response_format.schema, "strict": True}
+    }
+    assert "tools" not in responses.calls[0]
+    assert "text" not in responses.calls[1]
+    assert parse_json_object(result) == {"ok": True}
+
+    def parse_error(text: str, truncated: bool = False) -> str:
+        with pytest.raises(InvalidOutputError) as caught:
+            parse_json_object(LLMResult(text=text, model="m", input_tokens=0, output_tokens=0, truncated=truncated))
+        return caught.value.message
+
+    assert parse_error('{"ok": true}', truncated=True) == TRUNCATED_MESSAGE
+    assert parse_error("好的") == NOT_JSON_MESSAGE
+    assert parse_error("[1, 2]") == NOT_JSON_MESSAGE
+
+    rate_limited = LLMError("rate_limited", ERROR_MESSAGES["rate_limited"])
+    fake = FakeLLMProvider(replies=[FakeReply(text='{"ok": tr', truncated=True), rate_limited])
+    assert fake.complete(REQUEST).truncated is True
+    with pytest.raises(LLMError) as caught:
+        fake.complete(REQUEST)
+    assert caught.value is rate_limited and len(fake.requests) == 2
+
+
+def test_build_llm_provider_uses_a_model_per_purpose(monkeypatch: pytest.MonkeyPatch) -> None:
+    """CF2"""
+    for name in ("OPENAI_API_KEY", "OPENAI_MODEL", "OPENAI_FILTER_MODEL", "OPENAI_WRITER_MODEL", "NEWS_MIN_IMPORTANCE"):
+        monkeypatch.delenv(name, raising=False)
+    purposes = ("chat", "filter", "writer")
+
+    separate = settings_for(
+        openai_api_key=SECRET_KEY, openai_model="chat-model", openai_filter_model=" filter-model ", openai_writer_model="writer-model"
+    )
+    fallback = settings_for(openai_api_key=SECRET_KEY, openai_model="chat-model", openai_filter_model="  ")
+    only_filter = settings_for(openai_api_key=SECRET_KEY, openai_filter_model="filter-model")
+
+    assert [build_llm_provider(separate, purpose).model for purpose in purposes] == [  # type: ignore[union-attr]
+        "chat-model",
+        "filter-model",
+        "writer-model",
+    ]
+    assert [build_llm_provider(fallback, purpose).model for purpose in purposes] == ["chat-model"] * 3  # type: ignore[union-attr]
+    assert build_llm_provider(only_filter) is None and build_llm_provider(only_filter, "writer") is None
+    assert build_llm_provider(only_filter, "filter").model == "filter-model"  # type: ignore[union-attr]
+    assert build_llm_provider(settings_for(openai_filter_model="filter-model"), "filter") is None
+
+    assert settings_for().news_min_importance == 5
+    assert settings_for(news_min_importance=0).news_min_importance == 0
+    with pytest.raises(ValidationError):
+        settings_for(news_min_importance=11)

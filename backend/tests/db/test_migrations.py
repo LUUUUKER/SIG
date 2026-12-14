@@ -1,7 +1,7 @@
 """
 概览 / Overview
 ---------------
-迁移测试 M1–M3：建表齐全、可往返升级回退、模型与迁移一致（防止改了模型忘了写迁移）。
+迁移测试 M1–M4：建表齐全、可往返升级回退、模型与迁移一致（防止改了模型忘了写迁移）、原始条目可指向文章（4b-1）。
 Migration tests M1–M3: all tables exist, upgrade/downgrade round-trips, and models match migrations.
 
 包含 / Contents
@@ -9,6 +9,7 @@ Migration tests M1–M3: all tables exist, upgrade/downgrade round-trips, and mo
 - test_upgrade_creates_all_tables (M1)
 - test_downgrade_then_upgrade_round_trip (M2)
 - test_models_match_migrations (M3)
+- test_raw_items_link_to_articles (M4，4b-1)：raw_items.article_id → articles.id，文章被删时置空。
 """
 
 from alembic import command
@@ -68,3 +69,15 @@ def test_models_match_migrations(test_engine: Engine) -> None:
         differences = compare_metadata(MigrationContext.configure(connection), Base.metadata)
 
     assert differences == []
+
+
+def test_raw_items_link_to_articles(test_engine: Engine) -> None:
+    """M4：raw_items.article_id 指向 articles.id，删除文章时置空。/ article_id references articles, SET NULL."""
+    inspector = inspect(test_engine)
+    columns = {column["name"]: column for column in inspector.get_columns("raw_items")}
+    links = [key for key in inspector.get_foreign_keys("raw_items") if key["referred_table"] == "articles"]
+
+    assert columns["article_id"]["nullable"] is True
+    assert [(key["constrained_columns"], key["referred_columns"], key["options"].get("ondelete")) for key in links] == [
+        (["article_id"], ["id"], "SET NULL")
+    ]

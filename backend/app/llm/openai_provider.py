@@ -3,7 +3,8 @@
 ---------------
 OpenAI 实现（阶段 3a）：用官方 Python SDK 的 Responses API（client.responses.create）。system 消息合并为
 instructions，其余消息按顺序作为 input；从返回中读出文本与 token 用量。3c-1 起支持工具：以严格模式
-（strict）传入函数工具，从返回的 output 中读出 function_call（参数不是 JSON 对象的调用丢弃）。SDK 的各类异常统一转换为 LLMError，
+（strict）传入函数工具，从返回的 output 中读出 function_call（参数不是 JSON 对象的调用丢弃）。4b-1 起支持结构化输出：
+response_format 以 text.format（json_schema，strict）发送。SDK 的各类异常统一转换为 LLMError，
 说明文字不包含密钥或 SDK 原始报错（原始报错可能带有部分密钥）。client 可以注入，测试不联网。
 OpenAI implementation via the official SDK's Responses API. System messages become `instructions`, the
 rest are sent in order as `input`; text and token usage are read from the response. SDK exceptions map
@@ -13,7 +14,8 @@ stay offline.
 包含 / Contents
 - ERROR_MESSAGES：各失败类型给用户看的说明。/ user-facing text per failure kind.
 - OpenAIProvider(api_key, model, timeout_seconds, max_output_tokens, client=None)：complete(request)。
-- 内部 / Internal: to_llm_error(error)、split_messages(messages)、to_openai_tool(tool)、read_tool_calls(response)。
+- 内部 / Internal: to_llm_error(error)、split_messages(messages)、to_openai_tool(tool)、to_text_format(response_format)、
+  read_tool_calls(response)。
 """
 
 import json
@@ -21,7 +23,16 @@ from typing import Any
 
 import openai
 
-from app.llm.provider import LLMError, LLMErrorKind, LLMMessage, LLMRequest, LLMResult, LLMTool, LLMToolCall
+from app.llm.provider import (
+    LLMError,
+    LLMErrorKind,
+    LLMMessage,
+    LLMRequest,
+    LLMResponseFormat,
+    LLMResult,
+    LLMTool,
+    LLMToolCall,
+)
 
 PROVIDER_NAME = "openai"
 # 4a 起由 2 改为 1：最坏 30 秒 × 2 次，短于前端等待模型的 75 秒，避免界面已报超时、后端仍在重试计费。
@@ -76,6 +87,18 @@ def to_openai_tool(tool: LLMTool) -> dict[str, Any]:
     }
 
 
+def to_text_format(response_format: LLMResponseFormat) -> dict[str, Any]:
+    """结构化输出 → Responses API 的 text 参数（严格模式）/ The strict `text` argument for structured output (4b-1)."""
+    return {
+        "format": {
+            "type": "json_schema",
+            "name": response_format.name,
+            "schema": response_format.schema,
+            "strict": True,
+        }
+    }
+
+
 def read_tool_calls(response: Any) -> list[LLMToolCall]:
     """
     读出工具调用 / Read tool calls.
@@ -127,8 +150,8 @@ class OpenAIProvider:
         """
         调用模型 / Call the model.
         步骤 / Steps
-        1. 拆分消息为 instructions 与 input；确定输出上限（请求优先，否则默认）；有工具时附上（严格模式）。
-           Build the call, adding strict tools when present.
+        1. 拆分消息为 instructions 与 input；确定输出上限（请求优先，否则默认）；有工具时附上（严格模式）；
+           有 response_format 时附上 text.format（4b-1）。Build the call with strict tools / structured output.
         2. 调用 client.responses.create；SDK 异常 → LLMError。/ Call; map SDK errors.
         3. 读出 output_text 与工具调用；两者都没有 → upstream 错误。/ Read text and tool calls; neither → upstream error.
         4. 读出 usage（缺失按 0）与是否因长度截断（status = incomplete）。/ Read usage and truncation.
@@ -143,6 +166,8 @@ class OpenAIProvider:
             arguments["instructions"] = instructions
         if request.tools:
             arguments["tools"] = [to_openai_tool(tool) for tool in request.tools]
+        if request.response_format is not None:
+            arguments["text"] = to_text_format(request.response_format)
         try:
             response = self._client.responses.create(**arguments)  # 步骤 2 / Step 2
         except openai.OpenAIError as error:

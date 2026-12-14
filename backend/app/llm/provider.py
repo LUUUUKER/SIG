@@ -11,12 +11,20 @@ LLMError with a kind; its message is user-facing Chinese and never contains keys
 - LLMRole、LLMMessage：一条消息（system / user / assistant）。/ one message.
 - LLMTool、LLMToolCall：可供模型调用的工具（名称、说明、JSON Schema 参数）与模型的一次工具调用（3c-1）。
   A tool the model may call and one call it made (3c-1).
-- LLMRequest：一次调用的用途、消息、最大输出 token 数与可用工具。/ purpose, messages, output cap, tools.
+- LLMResponseFormat：要求模型按 JSON Schema 回答（结构化输出，4b-1）。/ structured output schema (4b-1).
+- LLMRequest：一次调用的用途、消息、最大输出 token 数、可用工具与回答格式。/ purpose, messages, cap, tools, format.
 - LLMResult：回复文本、实际模型名、输入 / 输出 token 数、是否因长度上限被截断、工具调用。/ the reply and usage.
 - LLMErrorKind、LLMError：失败类型与异常。/ failure kinds and the exception.
 - LLMProvider（Protocol）：name、model、complete(request)。/ the contract.
+- InvalidOutputError、parse_json_object(result)：读出结构化回答；被截断或不是 JSON 对象 → InvalidOutputError（4b-1）。
+  Read a structured reply; truncated or non-object replies raise InvalidOutputError (4b-1).
+
+两种失败的区别 / Two kinds of failure
+- LLMError：模型服务本身出了问题（超时、额度、密钥……），换哪条内容都一样会失败。/ the service failed.
+- InvalidOutputError：服务正常，但这一次的回答不能用；只影响这一条内容。/ only this reply is unusable.
 """
 
+import json
 from dataclasses import dataclass, field
 from typing import Any, Literal, Protocol
 
@@ -54,6 +62,18 @@ class LLMToolCall:
 
 
 @dataclass(frozen=True)
+class LLMResponseFormat:
+    """
+    结构化输出 / Structured output (4b-1).
+    字段 / Fields: name（格式名，字母数字与下划线）、schema（严格模式 JSON Schema：所有属性必填、不允许额外属性）。
+    A format name and a strict JSON Schema the reply must follow.
+    """
+
+    name: str
+    schema: dict[str, Any]
+
+
+@dataclass(frozen=True)
 class LLMRequest:
     """
     一次调用 / One call.
@@ -63,12 +83,14 @@ class LLMRequest:
     - messages：按顺序的消息；system 消息作为指令。/ ordered messages; system ones are instructions.
     - max_output_tokens：本次最多输出多少 token；None 用实现的默认值。/ output cap; None = default.
     - tools：模型可调用的工具；为空时不提供工具（3c-1）。/ tools offered to the model (3c-1).
+    - response_format：要求按 JSON Schema 回答；None 为自由文本（4b-1）。/ structured output, None = free text.
     """
 
     purpose: str
     messages: list[LLMMessage] = field(default_factory=list)
     max_output_tokens: int | None = None
     tools: list[LLMTool] = field(default_factory=list)
+    response_format: LLMResponseFormat | None = None
 
 
 @dataclass(frozen=True)
@@ -116,3 +138,38 @@ class LLMProvider(Protocol):
     def complete(self, request: LLMRequest) -> LLMResult:
         """发送请求并返回结果；失败抛 LLMError。/ Send the request; raise LLMError on failure."""
         ...
+
+
+class InvalidOutputError(Exception):
+    """
+    这一次的回答不能用 / This reply is unusable (4b-1).
+    属性 / Attributes: message —— 中文原因，会记到原始条目上。/ Chinese reason, stored on the raw item.
+    """
+
+    def __init__(self, message: str) -> None:
+        super().__init__(message)
+        self.message = message
+
+
+TRUNCATED_MESSAGE = "模型回答被截断（超过输出上限）"
+NOT_JSON_MESSAGE = "模型回答不是有效的 JSON"
+
+
+def parse_json_object(result: LLMResult) -> dict[str, Any]:
+    """
+    读出结构化回答 / Read a structured reply.
+    输入 / Input: result（请求时带了 response_format）。
+    输出 / Output: 解析后的 JSON 对象。/ the parsed JSON object.
+    异常 / Raises: InvalidOutputError——被截断（不完整的 JSON 不可信）、不是 JSON、或不是对象。
+                   truncated, not JSON, or not an object.
+    步骤 / Steps: 1. 被截断 → 报错。2. 解析 JSON，必须是对象。
+    """
+    if result.truncated:  # 步骤 1 / Step 1
+        raise InvalidOutputError(TRUNCATED_MESSAGE)
+    try:  # 步骤 2 / Step 2
+        parsed = json.loads(result.text)
+    except json.JSONDecodeError:
+        raise InvalidOutputError(NOT_JSON_MESSAGE) from None
+    if not isinstance(parsed, dict):
+        raise InvalidOutputError(NOT_JSON_MESSAGE)
+    return parsed

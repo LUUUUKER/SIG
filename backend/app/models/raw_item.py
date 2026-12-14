@@ -8,13 +8,16 @@ their reason, so it is always possible to trace why something did not appear.
 
 包含 / Contents
 - RAW_ITEM_STATUSES：处理状态。/ processing statuses.
-  - pending 待处理（4a 抓到的都是它）、published 已成为文章、merged 并入已有文章（4c）、filtered 被过滤、failed 处理失败。
+  - pending 待处理（4a 抓到的都是它）、published 已成为文章、merged 并入已有文章（4b-1 起：同一网址已有文章；4c 起也包括
+    同一事件）、filtered 被过滤、failed 处理失败。
 - RawItem：raw_items 表。/ the raw_items table.
 
 规则 / Rules
 - 同一信息源内 external_id 不重复。/ external_id is unique within a source.
 - 信息源被删时 source_id 置空、条目保留，source_name 仍能看出来自哪里。
   Deleting a source keeps its items; source_name still tells where they came from.
+- article_id（4b-1）：published / merged 的条目指向对应文章；文章被删时置空、条目保留。
+  published / merged items point at their article; deleting the article sets it to NULL.
 """
 
 import uuid
@@ -49,3 +52,4 @@ class RawItem(Base):
     fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     status: Mapped[str] = mapped_column(String(16), default="pending", server_default="pending")
     reason: Mapped[str | None] = mapped_column(Text)
+    article_id: Mapped[str | None] = mapped_column(ForeignKey("articles.id", ondelete="SET NULL"))

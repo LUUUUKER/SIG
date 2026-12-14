@@ -18,7 +18,7 @@
 | 配置 | pydantic-settings：环境变量优先，其次仓库根目录 `.env` |
 | 定时任务 | APScheduler（推迟到阶段 6 部署时引入；本地由"打开网页超过 8 小时自动更新"代替） |
 | 大模型 | 官方 `openai` Python SDK（Responses API），经 `app/llm/` 适配层调用；key 与模型名只在后端 `.env`（3a） |
-| 抓取（4a） | `httpx` 下载、`feedparser` 解析 RSS / Atom |
+| 抓取（4a） | `httpx` 下载、`feedparser` 解析 RSS / Atom；`trafilatura` 从文章网页提取正文（4b-1） |
 | 测试 | pytest + httpx（FastAPI TestClient）；数据库测试用独立库 `sig_test` |
 
 运行方式：开发时后端**直接在本机**运行（`uv run uvicorn app.main:app --reload --port 8001`；8000 常被本机其他项目占用），只有数据库在 Docker 中。阶段 0 的后端 Dockerfile 与 compose 中的 backend 服务已删除，阶段 6 部署时按目标平台重新编写。
@@ -34,21 +34,21 @@ backend/
 ├─ alembic/
 │  ├─ env.py                  选择数据库（显式传入 > app 配置）与模型元数据
 │  ├─ script.py.mako          新迁移文件模板
-│  └─ versions/                0001_core_tables.py（阶段 2a 的 10 张表）、0002_llm_calls.py（3a 用量表）、0003_raw_items.py（4a 原始条目）
+│  └─ versions/                0001_core_tables.py（阶段 2a 的 10 张表）、0002_llm_calls.py（3a 用量表）、0003_raw_items.py（4a 原始条目）、0004_raw_item_article.py（4b-1 条目指向文章）
 ├─ app/
 │  ├─ main.py                 应用入口
 │  ├─ core/                   config.py 配置、clock.py 当前时间、errors.py 业务错误
 │  ├─ db/session.py           Engine、Session 工厂、数据库检查
 │  ├─ api/                    路由：deps、errors、health、domains、sources、feed、articles、collections、refresh、events、chat
 │  ├─ schemas/                Pydantic 接口模型（camelCase 输出）
-│  ├─ services/               业务逻辑：common、freshness、headlines、feed、articles、domains、sources、collections、refresh、events、chat、llm_usage（3a）、chat_context / chat_prompt / citations（3b）、chat_tools / chat_management（3c-1）、fetching（4a）
+│  ├─ services/               业务逻辑：common、freshness、headlines、feed、articles、domains、sources、collections、refresh、events、chat、llm_usage（3a）、chat_context / chat_prompt / citations（3b）、chat_tools / chat_management（3c-1）、fetching（4a）、news_filter / news_writer / news_pipeline（4b-1）
 │  ├─ repositories/           查询：domains、sources、articles、analyses、collections、refresh_runs、raw_items（4a）
 │  ├─ models/                 ORM 模型（每个文件一组表）
 │  ├─ llm/                    大模型适配层（3a）：provider 接口与数据结构、openai_provider、fake_provider、factory
-│  ├─ pipeline/               新闻流水线中不依赖数据库的步骤（4a）：feed_client 下载、feed_parser 解析
+│  ├─ pipeline/               新闻流水线中不依赖数据库的步骤（4a）：feed_client 下载、feed_parser 解析、page_text 抓原文正文（4b-1）
 │  ├─ demo/                   演示内容（纯数据）、幂等种子写入、演示采集器
 │  ├─ db/admin.py             建库 / 重建一次性库 / Alembic 配置（测试与 e2e 共用）
-│  └─ scripts/                命令行：seed_demo（写入演示数据）、e2e_backend（重建 sig_e2e 并启动后端）、llm_usage（月度用量，3a）、fetch_sources（抓取一次，4a）、add_starter_sources（添加推荐信息源，4a）
+│  └─ scripts/                命令行：seed_demo（写入演示数据）、e2e_backend（重建 sig_e2e 并启动后端）、llm_usage（月度用量，3a）、fetch_sources（抓取一次，4a）、add_starter_sources（添加推荐信息源，4a）、run_pipeline（AI 处理待处理条目，4b-1）
 └─ tests/
    ├─ conftest.py             测试库夹具（sig_test，事务回滚）
    ├─ test_health.py          B1、B2
@@ -59,11 +59,14 @@ backend/
    ├─ test_headlines.py       HL1–HL4
    ├─ test_schemas.py         SC1
    ├─ test_e2e_backend.py     PE1、PE2
-   ├─ test_llm_providers.py   LP1–LP3、CF1（3a，不联网）
+   ├─ test_llm_providers.py   LP1–LP3、CF1（3a）、LP4（3c-1）、LP5、CF2（4b-1，不联网）
    ├─ test_chat_prompt.py     CP1、CI1（3b）、CP2（3c-1，不联网）
    ├─ test_chat_management.py MG2–MG3（3c-1，不联网）
    ├─ test_feed_parser.py     FP1–FP2（4a，不联网）
    ├─ test_feed_client.py     FC1（4a，不联网）
+   ├─ test_page_text.py       PT1（4b-1，不联网）
+   ├─ test_news_filter.py     NF1–NF2（4b-1，不联网）
+   ├─ test_news_writer.py     NW1（4b-1，不联网）
    ├─ api/                    接口测试（conftest：演示数据 + 固定时间 + 依赖覆盖）
    │  ├─ test_domains_and_feed.py           A1–A4
    │  ├─ test_articles_and_collections.py   A5–A8
@@ -76,14 +79,15 @@ backend/
    └─ db/                     需要数据库的测试
       ├─ factories.py         造数据与"期望违反约束"辅助
       ├─ test_database_env.py I1、I2
-      ├─ test_migrations.py   M1–M3
+      ├─ test_migrations.py   M1–M4
       ├─ test_constraints.py  DB1–DB8
       ├─ test_seed.py         SD1–SD4
       ├─ test_llm_usage.py    LU1–LU3（3a）
       ├─ test_chat_context.py CT1–CT2（3b）
       ├─ test_chat_management.py MG1（3c-1）
       ├─ test_fetching.py     FS1–FS4（4a，不联网）
-      └─ test_starter_sources.py SS1（4a）
+      ├─ test_starter_sources.py SS1（4a）
+      └─ test_news_pipeline.py NP1–NP4（4b-1，假模型，不联网）
 ```
 
 分层：`api/`（路由）→ `services/`（业务）→ `repositories/`（查询）→ `models/`（表），只能沿箭头方向依赖；`schemas/` 供 api 使用，`core/` 可被任何层使用，`pipeline/`（4a）不依赖数据库，供 repositories 与 services 使用。业务错误定义在 `core/errors.py`，因此 services 不依赖 api。
@@ -93,7 +97,7 @@ backend/
 | 文件 | 状态 | 主要函数 / 对象 | 职责 |
 |---|---|---|---|
 | `app/main.py` | ✅ | `create_app()`、`lifespan()`、`recover_on_startup()`、`app` | 创建 FastAPI 实例（创建时不连数据库）；lifespan 在启动时把遗留的 running 更新标为失败，数据库不可用时只记日志、不阻止启动 |
-| `app/core/config.py` | ✅ | `Settings`、`get_settings()`、`REPO_ROOT_ENV_FILE` | 读 `DATABASE_URL`（必填）、`TEST_DATABASE_URL`（可选）、`E2E_DATABASE_URL`（可选，2d-2）、`DB_CONNECT_TIMEOUT_SECONDS`（默认 3）、`DEMO_REFRESH_DELAY_SECONDS`（默认 2）；3a 起：`OPENAI_API_KEY`（`SecretStr`，打印配置时不显示）、`OPENAI_MODEL`（无默认，用户按当时定价自选）、`LLM_TIMEOUT_SECONDS`（默认 30）、`LLM_MAX_OUTPUT_TOKENS`（默认 800）；环境变量优先，其次仓库根目录 `.env`；缺必填项立即报错 |
+| `app/core/config.py` | ✅ | `Settings`、`get_settings()`、`REPO_ROOT_ENV_FILE` | 读 `DATABASE_URL`（必填）、`TEST_DATABASE_URL`（可选）、`E2E_DATABASE_URL`（可选，2d-2）、`DB_CONNECT_TIMEOUT_SECONDS`（默认 3）、`DEMO_REFRESH_DELAY_SECONDS`（默认 2）；3a 起：`OPENAI_API_KEY`（`SecretStr`，打印配置时不显示）、`OPENAI_MODEL`（无默认，用户按当时定价自选）、`LLM_TIMEOUT_SECONDS`（默认 30）、`LLM_MAX_OUTPUT_TOKENS`（默认 4000，4b-1 由 800 改来：思考过程也计入上限）；4b-1 起：`OPENAI_FILTER_MODEL`、`OPENAI_WRITER_MODEL`（可选，没填用 `OPENAI_MODEL`）、`NEWS_MIN_IMPORTANCE`（默认 5，范围 0–10）；环境变量优先，其次仓库根目录 `.env`；缺必填项立即报错 |
 | `app/db/session.py` | ✅ | `make_engine()`、`get_engine()`、`check_db()`、`make_session_factory()` | Engine（带连接超时、全进程共用）；`check_db` 执行 `SELECT 1` 不抛异常；Session 工厂 `expire_on_commit=False` |
 | `app/db/admin.py` | ✅ | `alembic_config(url)`、`ensure_database(url)`、`recreate_database(url)`、`BACKEND_DIR`、`DISPOSABLE_DATABASE_SUFFIXES` | 2d-2 从 `tests/conftest.py` 移出，测试与 e2e 共用：指向某库的 Alembic 配置；库不存在则创建（返回是否新建）；整库重建一次性库——库名不以 `_test` / `_e2e` 结尾时在连接前就拒绝，防止误删开发库 |
 | `app/api/health.py` | ✅ | `HealthResponse`、`get_db_checker()`、`health()` | `GET /api/health`，数据库检查经 `Depends` 注入 |
@@ -129,10 +133,10 @@ backend/
 | `app/services/citations.py`（3b） | ✅ | `Citation`、`extract_citations(text, materials)`、`CITATION_PATTERN` | 解析 [n]：存在的编号保留、按首次出现排序、不重复；不存在的编号从正文删除；正文去首尾空白 |
 | `app/services/chat_tools.py`（3c-1） | ✅ | `MANAGEMENT_TOOLS`、工具名常量 `CREATE_DOMAIN` 等 7 个、`object_schema()`、`nullable()` | 7 个管理工具（新建 / 修改 / 归档 / 恢复领域，新建 / 修改 / 删除信息源）；严格模式 JSON Schema：全部必填、无额外属性，null 表示不改；领域与信息源用清单编号 |
 | `app/services/chat_management.py`（3c-1） | ✅ | `ManagementSnapshot`（`domain(ref)`、`source(ref)`）、`DomainEntry`、`SourceEntry`、`build_management_snapshot(session)`、`render_snapshot()`、`ProposedAction`、`RejectedAction`、`Proposal`、`build_proposal(tool_calls, snapshot, user_texts)`、`propose_*()` ×7、`MAX_PROPOSED_ACTIONS`（10） | 清单：领域按管理页顺序 D1…（启用在前、归档在后），信息源按名称 S1…。确认卡：编号换真实 ID；拦下的情况——编号不存在、已归档再归档、未归档却恢复、恢复或新建 / 改名与启用领域重名、没有改动、网址不是 http(s)、网址不在用户自己的消息里、网址与已有信息源重复、标签是已归档领域、（修改后）既非 general 又无标签、不支持的工具、必填为空、超过 10 项；`payload` 与现有接口请求体一致（camelCase）。不写数据库 |
-| `app/llm/provider.py` | ✅ 3a | `LLMMessage`、`LLMRequest(purpose, messages, max_output_tokens)`、`LLMResult(text, model, input_tokens, output_tokens, truncated)`、`LLMError(kind, message)`、`LLMProvider`（Protocol：`name`、`model`、`complete()`）、`LLMRole`、`LLMErrorKind` | 与具体厂商无关的接口；业务只依赖它。失败类型：`not_configured / timeout / rate_limited / auth / upstream`。3c-1：`LLMTool(name, description, parameters)`、`LLMToolCall(name, arguments)`；`LLMRequest.tools`；`LLMResult.tool_calls`（有工具调用时文字可以为空） |
-| `app/llm/openai_provider.py` | ✅ 3a | `OpenAIProvider`、`to_llm_error()`、`split_messages()`、`ERROR_MESSAGES` | 调用 `client.responses.create`：system 消息合并为 `instructions`，其余为 `input`；读 `output_text`（去空白，空则 upstream 错误）、实际模型名、token 数、`status=incomplete` → 截断；SDK 内置重试 1 次（4a 由 2 次改来：最坏 60 秒，短于前端的 75 秒）；SDK 异常转成 `LLMError`（中文说明，`from None` 不带原异常，避免泄露 key）；`repr` 不含 key；client 可注入（测试用）。3c-1：`to_openai_tool()`（`strict: True` 的函数工具）、`read_tool_calls()`（读 `output` 中的 `function_call`，参数不是 JSON 对象的丢弃）；文字为空且没有有效工具调用才算 upstream 错误 |
-| `app/llm/fake_provider.py` | ✅ 3a | `FakeLLMProvider(replies, error, model, input_tokens, output_tokens)` | 测试用假实现：按顺序回复（用完重复最后一条）、记录收到的请求、可预设错误。3c-1：`FakeReply(text, tool_calls)` 可模拟工具调用 |
-| `app/llm/factory.py` | ✅ 3a | `build_llm_provider(settings)`、`get_llm_provider()`（缓存） | key 与模型名（去空白后）都有才返回 `OpenAIProvider`，否则 None（调用方据此保留演示回复） |
+| `app/llm/provider.py` | ✅ 3a | `LLMMessage`、`LLMRequest(purpose, messages, max_output_tokens, tools, response_format)`、`LLMResult(text, model, input_tokens, output_tokens, truncated)`、`LLMError(kind, message)`、`LLMProvider`（Protocol：`name`、`model`、`complete()`）、`LLMRole`、`LLMErrorKind` | 与具体厂商无关的接口；业务只依赖它。失败类型：`not_configured / timeout / rate_limited / auth / upstream`。3c-1：`LLMTool(name, description, parameters)`、`LLMToolCall(name, arguments)`；`LLMRequest.tools`；`LLMResult.tool_calls`（有工具调用时文字可以为空）。4b-1：`LLMResponseFormat(name, schema)`（结构化输出）；`InvalidOutputError(message)`（服务正常但这次回答不能用，只影响这一条；与 `LLMError` 区分）；`parse_json_object(result)`（被截断 → `TRUNCATED_MESSAGE`、不是 JSON 对象 → `NOT_JSON_MESSAGE`） |
+| `app/llm/openai_provider.py` | ✅ 3a | `OpenAIProvider`、`to_llm_error()`、`split_messages()`、`ERROR_MESSAGES` | 调用 `client.responses.create`：system 消息合并为 `instructions`，其余为 `input`；读 `output_text`（去空白，空则 upstream 错误）、实际模型名、token 数、`status=incomplete` → 截断；SDK 内置重试 1 次（4a 由 2 次改来：最坏 60 秒，短于前端的 75 秒）；SDK 异常转成 `LLMError`（中文说明，`from None` 不带原异常，避免泄露 key）；`repr` 不含 key；client 可注入（测试用）。3c-1：`to_openai_tool()`（`strict: True` 的函数工具）、`read_tool_calls()`（读 `output` 中的 `function_call`，参数不是 JSON 对象的丢弃）；文字为空且没有有效工具调用才算 upstream 错误。4b-1：`to_text_format()`——有 `response_format` 时发送 `text={format: {type: json_schema, name, schema, strict: true}}` |
+| `app/llm/fake_provider.py` | ✅ 3a | `FakeLLMProvider(replies, error, model, input_tokens, output_tokens)` | 测试用假实现：按顺序回复（用完重复最后一条）、记录收到的请求、可预设错误。3c-1：`FakeReply(text, tool_calls)` 可模拟工具调用。4b-1：`FakeReply(truncated=True)` 模拟被截断；`replies` 中可放 `LLMError`，轮到时抛出（模拟先成功后出错） |
+| `app/llm/factory.py` | ✅ 3a | `build_llm_provider(settings, purpose="chat")`、`model_for(settings, purpose)`、`LLMPurpose`、`get_llm_provider()`（缓存，聊天用） | key 与该用途的模型名（去空白后）都有才返回 `OpenAIProvider`，否则 None（调用方据此保留演示回复）。4b-1：用途 chat / filter / writer，filter、writer 优先用 `OPENAI_FILTER_MODEL`、`OPENAI_WRITER_MODEL`，没填用 `OPENAI_MODEL` |
 | `app/models/llm_call.py` | ✅ 3a | `LLMCall`、`LLM_CALL_STATUSES` | 每次模型调用一行（见第 4 节） |
 | `alembic/versions/0002_llm_calls.py` | ✅ 3a | `upgrade()`、`downgrade()` | 建 / 删 `llm_calls` 表、约束与 `created_at` 索引 |
 | `app/services/llm_usage.py` | ✅ 3a | `call_llm(session, provider, request)`、`record_call()`、`UsageRow`、`parse_month()`、`month_bounds()`、`usage_summary(session, month_start)` | 业务一律经 `call_llm` 调模型：成功写 ok（实际模型名、token、耗时），失败写 failed（失败类型、配置的模型名）后重新抛出；每次都立即提交，失败记录也保留。月度汇总按（用途、供应商、模型）分组 |
@@ -147,13 +151,19 @@ backend/
 | `alembic/versions/0003_raw_items.py`（4a） | ✅ | `upgrade()`、`downgrade()` | 建 / 删 `raw_items` 表、约束与索引 |
 | `app/pipeline/feed_client.py`（4a） | ✅ | `FeedError(message)`、`make_client(transport=None)`、`download(client, url, clock)`、`DOWNLOAD_TIMEOUT_SECONDS`（15）、`MAX_FEED_BYTES`（5 MB）、`MAX_REDIRECTS`（5） | 边下载边检查总耗时与解压后的大小；失败一律转成带中文原因的 `FeedError` |
 | `app/pipeline/feed_parser.py`（4a） | ✅ | `FeedEntry`、`parse_feed(data)`、`html_to_text(html)`、`entry_key()`、`entry_text()`、`entry_time()` | RSS / Atom → 统一条目：正文取全文与摘要中较长的、去 HTML、最多 20000 字；时间为 UTC；缺标题或网址不是 http(s) 的跳过；识别不出格式 → `FeedError` |
-| `app/repositories/raw_items.py`（4a） | ✅ | `insert_new(session, source, entries, fetched_at)` | 一条 `INSERT … ON CONFLICT DO NOTHING`，返回新增条数 |
+| `app/repositories/raw_items.py`（4a） | ✅ | `insert_new(session, source, entries, fetched_at)`、`list_pending(session, limit)`（4b-1） | 一条 `INSERT … ON CONFLICT DO NOTHING`，返回新增条数；待处理条目按发布时间倒序、可限条数 |
 | `app/services/fetching.py`（4a） | ✅ | `FetchOutcome`、`select_recent(entries, now)`、`fetch_source(session, source, now, client)`、`fetch_all(session, now, client)`、`LOOKBACK`（7 天）、`MAX_ENTRIES_PER_SOURCE`（20） | 抓取全部启用的 RSS 源；每个源单独提交并更新"上次抓取"；下载 / 解析失败记原因，意外错误记日志并回滚该源，都不影响其他源 |
 | `app/scripts/fetch_sources.py`（4a） | ✅ | `format_outcomes(outcomes)`、`main()` | `uv run python -m app.scripts.fetch_sources`：抓取一次，打印每个源的结果与合计 |
 | `app/scripts/add_starter_sources.py`（4a） | ✅ | `STARTER_SOURCES`（14 个）、`StarterSummary`、`add_starter_sources(session)`、`main()` | `uv run python -m app.scripts.add_starter_sources`：经 `create_source` 添加；已存在或领域不可用的跳过 |
+| `alembic/versions/0004_raw_item_article.py`（4b-1） | ✅ | `upgrade()`、`downgrade()` | `raw_items` 加 / 删 `article_id`（外键 → `articles.id`，SET NULL） |
+| `app/pipeline/page_text.py`（4b-1） | ✅ | `page_text(client, url)`、`MAX_PAGE_TEXT_CHARS`（20000） | 沿用 `download` 的限制下载网页，`trafilatura.extract` 取正文；打不开、不是网页、没有正文 → None；不重试、不绕付费墙 |
+| `app/services/news_filter.py`（4b-1） | ✅ | `DomainOption`、`domain_options()`、`FilterInput`、`FilterDecision`、`FILTER_RULES`、`FILTER_FORMAT`、`build_filter_request()`、`parse_filter_decisions()`、`filter_items()`、`as_data()` | 每批最多 10 条交给筛选模型，内容放进 `<item>` 只作资料（截到 1500 字符、拆开伪造标签）；回答经校验后套硬规则：不收录 / 领域为空或不在清单 / 重要度低于门槛 / 新闻与名人动态超过 24 小时 → filtered；缺条目或格式不对 → failed；整批回答不可用（截断、非 JSON）→ 整批 failed |
+| `app/services/news_writer.py`（4b-1） | ✅ | `WriteInput`、`WrittenArticle`、`WRITER_RULES`、`BRIEF_RULES`、`WRITER_FORMAT`、`build_write_request()`、`parse_written_article()`、`write_article()` | 资料放进 `<source>`（截到 8000 字符）；中文标题 ≤ 60 字、摘要 ≤ 400 字、要点恰好 3 条且每条 ≤ 150 字；资料太短（brief）只写一句话、要点一律为空 |
+| `app/services/news_pipeline.py`（4b-1） | ✅ | `run_pipeline()`、`publish()`、`source_text()`、`to_filter_input()`、`reading_minutes()`、`new_article_id()`、`PipelineSummary`、`ItemResult`、`ArticlePreview` | 串起全部步骤（见调用链 18）；每条单独提交；模型服务出错停止、其余保持 pending；同一网址 → merged；网址、来源、发布时间只用 RSS 的；`dry_run` 照常调用模型但不写库；`publish` 先 `flush` 写入文章再设 `article_id`（`RawItem` 没有声明关系，SQLAlchemy 不会自动排序，否则外键报错） |
+| `app/scripts/run_pipeline.py`（4b-1） | ✅ | `parse_args()`、`format_summary()`、`main()`、`NOT_CONFIGURED_MESSAGE`、`NOTHING_PENDING_MESSAGE` | `uv run python -m app.scripts.run_pipeline [--limit N] [--dry-run]`；未配置模型时打印说明并退出码 1 |
 | `app/repositories/*.py` | ✅ | `domains.list_active / list_all / get / list_by_ids / slug_exists / active_name_taken / max_sort_order / remove_tags`、`sources.list_all / get / list_fetchable（4a）/ url_taken`、`collections.name_taken / max_sort_order / list_non_system / list_by_ids / get_item / delete_item / items_for_article`、`articles.list_feed_candidates / get / with_relations / list_cluster_siblings`（3b：同一事件的其他文章，排除归档领域，最新在前）、`analyses.get / insert_if_absent`、`collections.list_with_item_counts / get / list_items / collection_ids_for_article`、`refresh_runs.latest_succeeded_finished_at / get / get_running` | 只写查询；文章一律预加载领域、聚类、原文链接（避免 N+1）；分析写入用 ON CONFLICT DO NOTHING |
 
-## 4. 数据表（阶段 2a 迁移 `0001`；3a 迁移 `0002`；4a 迁移 `0003`）
+## 4. 数据表（阶段 2a 迁移 `0001`；3a 迁移 `0002`；4a 迁移 `0003`；4b-1 迁移 `0004`）
 
 | 表 | 字段 | 约束与删除规则 |
 |---|---|---|
@@ -169,7 +179,7 @@ backend/
 | `refresh_runs` | `id`、`status`、`triggered_by`、`started_at`、`finished_at`、`new_article_count`、`error_message` | `status ∈ {running, succeeded, failed}`；`triggered_by ∈ {auto, manual}`；同时最多一条 running（`uq_refresh_runs_single_running`） |
 
 | `llm_calls`（3a） | `id`、`created_at`、`purpose`（chat / analysis…）、`provider`、`model`、`status`、`input_tokens`、`output_tokens`、`latency_ms`、`error_kind` | `status ∈ {ok, failed}`；三个计数 ≥ 0；索引 `ix_llm_calls_created_at`（按月统计）；不存对话内容 |
-| `raw_items`（4a） | `id`、`source_id`、`source_name`、`external_id`、`url`、`title`、`content`、`published_at`、`fetched_at`、`status`、`reason` | `(source_id, external_id)` 唯一（去重）；信息源删除时 `source_id` SET NULL、条目保留；`status ∈ {pending, published, merged, filtered, failed}`（4a 只产生 pending）；索引 (status, published_at) |
+| `raw_items`（4a） | `id`、`source_id`、`source_name`、`external_id`、`url`、`title`、`content`、`published_at`、`fetched_at`、`status`、`reason`、`article_id`（4b-1） | `(source_id, external_id)` 唯一（去重）；信息源删除时 `source_id` SET NULL、条目保留；`status ∈ {pending, published, merged, filtered, failed}`（4a 只产生 pending；4b-1 起由流水线改写，merged 目前表示同一网址已有文章）；`article_id` → `articles.id`，文章删除时 SET NULL；索引 (status, published_at) |
 
 内容类型在库中与接口中都用英文代码（news / curated / people），中文显示名由前端映射（2b 确认）。
 
@@ -229,6 +239,7 @@ backend/
 15. **对话（3b；3c-1 起含确认卡）**：`POST /api/chat` → Pydantic 校验（含 history）→ 依赖 `get_db`、`get_now`、`get_chat_responder`（`get_llm_provider()` 为 None → `DemoChatResponder`）→ `LLMChatResponder.reply`：`build_chat_context`（文章页 `articles_repo.get` + `analyses_repo.get` + `articles_repo.list_cluster_siblings`；信息流页 `list_feed_candidates` 排序取 20；活动页无材料）→ `build_llm_request` → `call_llm`（写 `llm_calls`，purpose=chat）→ `extract_citations` → `ChatReplyOut`；`LLMError` → `ModelUnavailableError` → 处理器返回 503。
 16. **对话管理（3c-1）**：`LLMChatResponder.reply` → `build_management_snapshot`（`domains_repo.list_all(include_archived=True)`、`sources_repo.list_all`）→ `build_llm_request(..., snapshot)`（第三条 system 为 `render_snapshot`，`tools=MANAGEMENT_TOOLS`）→ `call_llm` → `OpenAIProvider` 读出 `tool_calls` → `build_proposal`（逐个 `propose_*` 校验，`ProposalRejected` → 被拦下）→ `to_proposal_out` → 回复中的 `proposal`。之后由前端在用户点"确认执行"时逐项调用现有接口（3c-2）。
 17. **抓取（4a）**：命令行 `fetch_sources` → `fetch_all` → `sources_repo.list_fetchable`（启用且为 rss）→ 逐个 `fetch_source`：`download` → `parse_feed` → `select_recent`（7 天内、最多 20 条）→ `raw_items_repo.insert_new` → 写信息源的 `last_fetched_at / last_fetch_status / last_fetch_error` 并提交。网页的"更新"仍走演示采集器，4b 切换。
+18. **AI 编辑流水线（4b-1）**：命令行 `run_pipeline [--limit N] [--dry-run]` → `build_llm_provider(settings, "filter" / "writer")`（任一为 None → 打印说明、退出码 1）→ `run_pipeline`：`raw_items_repo.list_pending(limit)`（最新在前）+ `domain_options(domains_repo.list_active)` → 每 10 条：`to_filter_input`（信息源标签）→ `filter_items`：`build_filter_request` → `call_llm`（purpose `news_filter`）→ `parse_json_object` → `parse_filter_decisions` → 逐条：filtered / failed → `_mark` 记原因并提交；keep → `_process_kept`：`articles_repo.article_id_for_url`（或本次已写过）→ merged；否则 `source_text`（RSS 内容 ≤ 300 字符 → `page_text` 抓原文，仍 ≤ 300 → brief）→ `write_article`：`build_write_request` → `call_llm`（purpose `news_writer`）→ `parse_json_object` → `parse_written_article`（`InvalidOutputError` → failed）→ `publish`（新 `EventCluster` + `Article(id=n-xxxxxxxxxxxx, is_demo=False)` + `ArticleSource`，条目 published 并指向文章，提交）。`LLMError` → 停止，汇总写原因与未处理条数；其他异常 → 回滚该条、标 failed、继续。`dry_run` 时 `_mark` 与 `publish` 都跳过，只返回预览 → `format_summary` 打印。
 
 ## 7. 测试清单
 
@@ -256,9 +267,15 @@ backend/
 | LP3 | `tests/test_llm_providers.py` | SDK 抛超时 / 429 / 401 / 403 / 连接失败 / 500（部分异常文本含 key） | timeout / rate_limited / auth / auth / upstream / upstream；说明为 `ERROR_MESSAGES` 中文且不含 key；不带原异常链 | ✅ 2026-12-03 |
 | CP1 | `tests/test_chat_prompt.py` | 演示材料（要点、来源、分析）+ 普通精选材料 + 两条历史；纯普通材料；活动页无材料 | 角色顺序 system、system、user、assistant、user；规则含"2026-12-02 11:00（洛杉矶时间）"与"文章页「文章 A」"；材料以演示警告开头、[1] 带演示标记且格式正确、[2] 无标记；无演示材料时无警告；活动页为"说明 + 这次没有可引用的文章材料。" | ✅ 2026-12-03 |
 | CI1 | `tests/test_chat_prompt.py` | 正文含 [2]、[1][2]、[9]、[0]、[3]；无编号；材料为空 | 引用顺序 2、1、3 且不重复（url 可为 null）；[9]、[0] 被删、首尾空白去掉；原文 + 空列表；编号被删 | ✅ 2026-12-03 |
-| CF1 | `tests/test_llm_providers.py` | 无 key / 只有 key / 空白 key / 空白模型名 / 都有（模型名带空格） | 前四种 None；最后为 `OpenAIProvider`、模型名去空白、超时 30、上限 800；`repr` 与 `str` 都不含 key | ✅ 2026-12-03 |
+| CF1 | `tests/test_llm_providers.py` | 无 key / 只有 key / 空白 key / 空白模型名 / 都有（模型名带空格） | 前四种 None；最后为 `OpenAIProvider`、模型名去空白、超时 30、上限 4000（4b-1 由 800 改来）；`repr` 与 `str` 都不含 key | ✅ 2026-12-14 |
 | LP1+ | `tests/test_llm_providers.py` | `FakeReply(tool_calls=[归档 D6])` 后接普通回复 | 第一次文字为空、带该工具调用；第二次无工具调用 | ✅ 2026-12-03 |
 | LP4 | `tests/test_llm_providers.py` | 请求带 1 个工具；返回 reasoning + 合法调用 + 坏 JSON + 数组参数；只有坏 JSON 且文字空白 | 发送 `{type: function, name, description, parameters, strict: true}`；只读出合法的那个、文字为空不报错；upstream 错误 | ✅ 2026-12-03 |
+| LP5 | `tests/test_llm_providers.py` | 带 / 不带 `response_format` 各调一次；`parse_json_object` 读合法对象、被截断、非 JSON、数组；假模型回复被截断，再轮到预设的 `LLMError` | 带时发送 `text.format`（json_schema、strict）且无 tools，不带时没有 `text`；读出对象；三种 `InvalidOutputError`（截断 / 非 JSON / 非 JSON）；假模型 `truncated=True`、第二次抛出同一个错误 | ✅ 2026-12-14 |
+| CF2 | `tests/test_llm_providers.py` | 三种用途各配模型 / 筛选模型为空白 / 只配筛选模型 / 只配模型没有 key；筛选门槛 | 各用各的；空白回退到 `OPENAI_MODEL`；只有 filter 可用；None；门槛默认 5、0 可以、11 报错 | ✅ 2026-12-14 |
+| PT1 | `tests/test_page_text.py` | 文章网页、404、空网页、PDF 字节、很长的正文 | 只留正文（无导航、页脚）；None ×3；截到 20000 字符 | ✅ 2026-12-14 |
+| NF1 | `tests/test_news_filter.py` | 3 条（含伪造 `</item>` 的内容、超长内容、空内容）+ 2 个领域（一个没有说明）；没有领域 | system 为规则与领域清单、user 为 3 个 `<item>`（标签、UTC 时间、截到 1500、伪造标签被拆开、空内容注明）；严格格式；"没有启用的领域" | ✅ 2026-12-14 |
+| NF2 | `tests/test_news_filter.py` | 10 条：收录、不收录、领域为空、D9、重要度 4、重要度 11、新闻 25 小时、精选 5 天（小写编号）、名人动态 24 小时整、缺第 10 条；另有重复编号、超范围编号、非对象；门槛 4；decisions 不是列表 | 依次 keep / filtered ×4 / failed / filtered / keep / keep / failed，原因文字正确；门槛 4 时第 5 条 keep；`InvalidOutputError` | ✅ 2026-12-14 |
+| NW1 | `tests/test_news_writer.py` | 正常、brief + 空正文、超长正文；合格回答、brief 时带要点、各种不合格回答 | 资料格式正确、伪造 `</source>` 被拆开、brief 多一条规则、正文截到 8000；去空白的结果、brief 要点为空；缺少 / 超长 / 要点条数不对各有中文原因 | ✅ 2026-12-14 |
 | CP2 | `tests/test_chat_prompt.py` | 带清单 / 不带清单 | 角色 system ×3 + user、第三条为清单文本、规则含"调用对应的工具提出修改"与"确认执行"；7 个工具依次为 create_domain … delete_source，参数全部必填、无额外属性；不带清单 → 无工具 | ✅ 2026-12-03 |
 | MG2 | `tests/test_chat_management.py` | 7 种合法调用；12 种不合规调用；11 次新建；没有调用 | 说明、目标 ID、请求内容逐项正确（编号大小写无关、标签去重、只收有变化的字段）；各自拦下且原因正确；10 项 + 1 项"一次最多 10 项"；None | ✅ 2026-12-03 |
 | MG3 | `tests/test_chat_management.py` | 手工清单；空清单 | 逐行文本正确（说明、已归档、已停用、general 标签）；空时"（还没有领域）""（还没有信息源）" | ✅ 2026-12-03 |
@@ -300,6 +317,11 @@ backend/
 | FS4 | 同上 | 抓取后删除信息源 | 条目保留，`source_id` 为空、`source_name` 还在 | ✅ 2026-12-07 |
 | SS1 | `tests/db/test_starter_sources.py` | 影视已归档时添加推荐源；停用 CNBC 后再运行一次 | 新增 12、跳过 2；第二次新增 0，CNBC 仍停用 | ✅ 2026-12-07 |
 | M1+ | `tests/db/test_migrations.py` | 同原有内容 + `raw_items` 表 | 12 张表都在 | ✅ 2026-12-07 |
+| M4 | `tests/db/test_migrations.py` | 迁移到 head 后检查 `raw_items` | `article_id` 可为空，外键 → `articles.id`、ON DELETE SET NULL | ✅ 2026-12-14 |
+| NP1 | `tests/db/test_news_pipeline.py` | 4 条：RSS 内容够长、太短（原文可抓）、为空（原文 404）、广告 | 发布 3、过滤 1；只抓后两条的原文；第二篇用原文、第三篇 brief（要点为空）；文章字段、原文链接、聚类、条目状态与 `article_id`、用量按用途正确；筛选请求带信息源标签 | ✅ 2026-12-14 |
+| NP2 | `tests/db/test_news_pipeline.py` | 库里已有文章的网址 + 两个源的同一网址 | merged / published / merged，只撰写一次，两条 merged 指向对应文章 | ✅ 2026-12-14 |
+| NP3 | `tests/db/test_news_pipeline.py` | 12 条；第一次撰写第二条时 429；第二次运行时抓原文意外崩溃、第二批筛选回答被截断 | 第一次：发布 1、停止原因与未处理 11、其余 pending、记一行失败用量；第二次：继续处理完，崩溃那条 failed（处理时出错）、截断那批 failed（筛选失败：…），不再有 pending | ✅ 2026-12-14 |
+| NP4 | `tests/db/test_news_pipeline.py` | `limit=2` + `dry_run`（两条同一网址）；`format_summary`（试跑 / 停止 / 没有条目）；未配置模型时 `main`；`--limit 0` | 只筛选最新 2 条；可发布 1、合并 1；不写文章、条目不变、用量照记；排版文字正确；退出码 1 并打印说明；参数报错 | ✅ 2026-12-14 |
 
 ### 7.3 接口测试（需要数据库）
 
@@ -360,6 +382,7 @@ backend/
 ### 7.5 已知提示
 
 - pytest 会出现 `StarletteDeprecationWarning`（TestClient 建议改用 `httpx2`），不影响结果。
+- 4b-1 起导入 trafilatura 时 urllib3 会提示 `DependencyWarning`（SOCKS 代理需要 PySocks），不使用代理，不影响结果。
 
 ## 8. 数据库与环境
 
@@ -370,8 +393,8 @@ backend/
 | 数据 | Docker 数据卷 `sig_pgdata`（不在项目文件夹；`docker compose down -v` 会删除） |
 | 账号 | 根目录 `.env`（不进 git）；模板 `.env.example` |
 | 开发库 / 测试库 / e2e 库 | `sig` / `sig_test`（测试自动创建并迁移）/ `sig_e2e`（每次 `pnpm test:integration` 整库重建，2d-2） |
-| 表结构 | Alembic 管理，当前版本 `0002`（3a） |
-| 大模型 | 根目录 `.env` 的 `OPENAI_API_KEY`、`OPENAI_MODEL`（由用户在 OpenAI 后台自行创建与选择；不进 git、不发给前端）；未配置时对话保持演示回复。自动化测试一律用假实现，不联网 |
+| 表结构 | Alembic 管理，当前版本 `0004`（4b-1） |
+| 大模型 | 根目录 `.env` 的 `OPENAI_API_KEY`、`OPENAI_MODEL`（由用户在 OpenAI 后台自行创建与选择；不进 git、不发给前端）；未配置时对话保持演示回复。4b-1：可另设 `OPENAI_FILTER_MODEL`、`OPENAI_WRITER_MODEL`（没填用 `OPENAI_MODEL`）与筛选门槛 `NEWS_MIN_IMPORTANCE`（默认 5）；`LLM_MAX_OUTPUT_TOKENS` 默认 4000。自动化测试一律用假实现，不联网 |
 
 ## 9. 总结
 
