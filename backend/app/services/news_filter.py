@@ -17,7 +17,7 @@ model has no tools.
 - DomainOption、domain_options(domains)：领域清单（编号 D1、D2……）。/ the numbered domain list.
 - FilterInput：一条待筛选的内容。/ one item to filter.
 - FilterDecision：一条的结论（keep / filtered / failed）。/ the decision for one item.
-- FILTER_RULES、FILTER_FORMAT：给模型的规则与回答格式。/ rules and the response format.
+- FILTER_RULES、FILTER_FORMAT：给模型的规则与回答格式（重要度按 5 档给出例子，拿不准时往低打）。/ rules and format.
 - build_filter_request(items, domains)：拼装请求。/ build the request.
 - parse_filter_decisions(data, items, domains, now, min_importance)：校验回答、套用硬规则。/ validate and apply rules.
 - filter_items(session, provider, items, domains, now, min_importance)：调用（记录用量）+ 校验。/ call + validate.
@@ -99,7 +99,13 @@ FILTER_RULES = """你是 SIG 的新闻编辑，负责筛选。用户消息里每
 1. keep：是否值得放进用户的信息流。广告、促销、招聘、活动报名、产品优惠、与所有领域都无关的内容 → false。
 2. domain：最合适的一个领域编号（例如 D1），只能从领域清单里选；都不合适 → null。信息源标签是优先参考，不是硬性限制；标签为 general 的信息源可以进入任何领域。
 3. content_type：news（新闻：新近发生的事）、curated（精选文章：观点、深度分析、教程、长文，时效性不强）、people（名人动态：知名人物本人的言论、发帖、采访、动向）。
-4. importance：0–10 的整数，表示对关注这个领域的读者有多重要。10 = 重大事件；7 = 值得一读；5 = 一般；3 及以下 = 可有可无。
+4. importance：0–10 的整数，表示对关注这个领域的普通读者有多重要：
+   - 9–10：会被广泛报道、影响整个领域的重大事件（如重要模型发布、央行利率决定、大国元首会谈、重大赛事决赛）。
+   - 7–8：值得专门一读的重要进展（如大公司财报、重要产品发布、重大政策变化、明星球员重大转会或重伤）。
+   - 5–6：有实际信息量、关注这个领域的人会想知道的新闻。
+   - 3–4：只有少数人关心的细节（如普通球员或教练的人事变动、单场比赛花絮、常规小更新、未经证实的传闻）。
+   - 0–2：几乎没有价值。
+   拿不准时往低打。
 5. reason：一句中文理由，30 字以内。
 
 每一条都要回答，item 填条目编号。"""

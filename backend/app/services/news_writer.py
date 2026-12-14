@@ -14,7 +14,7 @@ URLs, publishers and times never pass through the model.
 - TITLE_MAX_CHARS、SUMMARY_MAX_CHARS、KEY_POINT_MAX_CHARS、KEY_POINT_COUNT：校验上限与要点条数。
 - WriteInput：要撰写的一条。/ one item to write.
 - WrittenArticle：撰写结果。/ the written article.
-- WRITER_RULES、BRIEF_RULES、WRITER_FORMAT：规则与回答格式。/ rules and response format.
+- WRITER_RULES、BRIEF_RULES、WRITER_FORMAT：规则（含中英文之间加空格的排版要求）与回答格式。/ rules and format.
 - build_write_request(item)：拼装请求。/ build the request.
 - parse_written_article(data, brief)：校验回答。/ validate the answer.
 - write_article(session, provider, item)：调用（记录用量）+ 校验。/ call + validate.
@@ -75,7 +75,8 @@ WRITER_RULES = """你是 SIG 的新闻编辑，把一条报道写成中文简报
 
 - title：中文标题，准确、不夸张，30 字以内；公司名、产品名、人名等专有名词保留原文。
 - summary：2–3 句中文摘要，说清楚发生了什么、为什么值得关注。
-- key_points：3 条要点，每条一句话，各说一件资料里的具体事实。"""
+- key_points：3 条要点，每条一句话，各说一件资料里的具体事实。
+- 排版：中文与英文单词、数字之间加一个半角空格（例如「Apple 推迟」「增长 38%」「第 10 名」）；中文部分用全角标点。"""
 
 BRIEF_RULES = """这条资料只有标题和很短的内容：summary 只写一句话，只说资料里能确定的事；key_points 返回空数组。不要推测细节。"""
 

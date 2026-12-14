@@ -3,7 +3,7 @@
 ---------------
 新闻筛选测试 NF1–NF2（阶段 4b-1，不需要数据库，不联网，不调用模型）：
 - NF1：build_filter_request——规则、领域清单（带说明，没有说明的只写名称）、每条放进 <item>（标题、信息源与标签、
-  UTC 发布时间、内容截到 1500 字符）；内容里伪造的 <item> 标签被拆开；带严格的结构化输出格式、没有工具。
+  UTC 发布时间、内容截到 1500 字符）；内容里伪造的 <item> 标签被拆开；带严格的结构化输出格式、没有工具；规则里有重要度分档与"拿不准时往低打"。
 - NF2：parse_filter_decisions——收录；AI 不收录、领域为空、领域不在清单、重要度低于门槛、新闻超过 24 小时 → 过滤并
   写明原因；重要度超出 0–10 → 失败；缺了某条 → 失败；精选文章可以更早；24 小时整的名人动态保留；领域编号不分大小写；
   同一编号只取第一次、超出范围的忽略；decisions 不是列表 → InvalidOutputError。
@@ -82,6 +82,7 @@ def test_build_filter_request_lists_domains_and_wraps_items_as_data() -> None:
     assert request.purpose == "news_filter" and request.response_format == FILTER_FORMAT and request.tools == []
     assert [message.role for message in request.messages] == ["system", "system", "user"]
     assert request.messages[0].content == FILTER_RULES
+    assert "9–10：" in FILTER_RULES and "3–4：只有少数人关心的细节" in FILTER_RULES and "拿不准时往低打" in FILTER_RULES
     assert request.messages[1].content == "领域清单：\nD1 AI：人工智能、大模型\nD2 体育"
     user_text = request.messages[2].content
     assert user_text.startswith(
