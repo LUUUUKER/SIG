@@ -2,7 +2,7 @@
 
 > 维护规则：开发命令、端口、启动方式有任何变化，都要同步更新本文件。
 >
-> 最近更新：2026-12-14 · 阶段 4b-1：新增迁移 `0004`、AI 处理命令 `run_pipeline`（第 5 节，会花钱，先用 `--dry-run`）与 `.env` 中的筛选 / 撰写模型配置；后端新增依赖 trafilatura，拉代码后跑 `uv sync`。此前 · 2026-12-07 · 阶段 4a：新增迁移 `0003` 与抓取命令（第 5 节）；后端新增依赖，拉代码后跑 `uv sync`。此前 · 2026-12-03 · 阶段 3b：填了 OpenAI key 后 sig 对话调用真实模型（说明见第 2 节）。此前 · 阶段 3a：新增迁移 `0002`（拉代码后跑 `alembic upgrade head`）、大模型配置（`.env` 中的 `OPENAI_*`，可不填）与月度用量命令。此前 · 阶段 2d-2：`pnpm dev` 改连真实后端（需先启动后端）；演示数据模式与集成测试命令；e2e 端口 5175 / 5174 / 8002。
+> 最近更新：2026-12-14 · 阶段 4b-2：演示 / 真实模式开关 `NEWS_MODE`、切换到真实新闻的步骤（第 5 节）与 `clear_demo` 清理命令；没有新迁移。此前 · 阶段 4b-1：新增迁移 `0004`、AI 处理命令 `run_pipeline`（第 5 节，会花钱，先用 `--dry-run`）与 `.env` 中的筛选 / 撰写模型配置；后端新增依赖 trafilatura，拉代码后跑 `uv sync`。此前 · 2026-12-07 · 阶段 4a：新增迁移 `0003` 与抓取命令（第 5 节）；后端新增依赖，拉代码后跑 `uv sync`。此前 · 2026-12-03 · 阶段 3b：填了 OpenAI key 后 sig 对话调用真实模型（说明见第 2 节）。此前 · 阶段 3a：新增迁移 `0002`（拉代码后跑 `alembic upgrade head`）、大模型配置（`.env` 中的 `OPENAI_*`，可不填）与月度用量命令。此前 · 阶段 2d-2：`pnpm dev` 改连真实后端（需先启动后端）；演示数据模式与集成测试命令；e2e 端口 5175 / 5174 / 8002。
 
 ## 1. 概览
 
@@ -107,6 +107,17 @@ cd backend && uv run python -m app.scripts.fetch_sources
 cd backend && uv run python -m app.scripts.run_pipeline --limit 10 --dry-run
 cd backend && uv run python -m app.scripts.run_pipeline --limit 10    # 确认质量后再真正写入
 cd backend && uv run python -m app.scripts.llm_usage                  # 看看花了多少 token
+
+# 切换到真实新闻（4b-2，只需一次）：
+# 1) 在仓库根目录 .env 加 NEWS_MODE=live（需要已填好 OPENAI_* 模型配置）
+# 2) 预览要删除的演示数据，确认后加 --apply 执行（已收藏的演示文章保留在收藏夹）
+cd backend && uv run python -m app.scripts.clear_demo
+cd backend && uv run python -m app.scripts.clear_demo --apply
+# 3) 先用命令行处理积压的待处理条目（第一次可能要 10 分钟左右，终端里能看到每一条的结果）
+cd backend && uv run python -m app.scripts.run_pipeline
+# 4) 重启后端；以后点网页页眉的"更新"（或打开网页时超过 8 小时自动更新）= 抓取 RSS + AI 处理新条目
+#    更新失败时，把鼠标停在页眉的"更新失败 · 重试"上可以看到原因（例如额度不足）
+# 想回到演示数据：把 NEWS_MODE 改回 demo（或删掉这一行），重启后端，再运行 seed_demo（真实模式下 seed_demo 会拒绝运行）
 
 # 彻底清空开发库重来（会删除全部开发数据！）
 docker compose down -v && docker compose up -d db

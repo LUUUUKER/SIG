@@ -18,7 +18,7 @@ Preparing and serving live in one process because Playwright starts webServers b
 - prepare_e2e_database(url, now)：重建 → 迁移 → 写入演示数据 → 记录一次"刚刚成功"的基线更新。
   Recreate → migrate → seed → record a baseline "just succeeded" refresh run.
 - main(argv)：解析参数；准备库；把 DATABASE_URL 指向 e2e 库、清空 OPENAI_API_KEY（集成测试永远用演示回复，
-  不会因 .env 里有 key 而调用真实模型；3b）后启动 uvicorn。
+  不会因 .env 里有 key 而调用真实模型；3b）、NEWS_MODE 固定为 demo（.env 设了 live 也不影响集成测试；4b-2）后启动 uvicorn。
   Parse args; prepare; point DATABASE_URL at the e2e database, blank OPENAI_API_KEY so integration runs
   never call a real model (3b), then run uvicorn.
 """
@@ -92,7 +92,8 @@ def main(argv: list[str] | None = None) -> None:
     步骤 / Steps
     1. 解析参数、算出 e2e 库地址。/ Parse args and resolve the URL.
     2. 准备库并打印摘要。/ Prepare and print a summary.
-    3. 除非 --prepare-only：把 DATABASE_URL 换成 e2e 库、OPENAI_API_KEY 置空，清掉配置缓存，再启动 uvicorn（不热重载）。
+    3. 除非 --prepare-only：把 DATABASE_URL 换成 e2e 库、OPENAI_API_KEY 置空、NEWS_MODE 设为 demo（4b-2），清掉配置缓存，
+       再启动 uvicorn（不热重载）。
        Unless --prepare-only, point DATABASE_URL at the e2e database, blank the OpenAI key, clear the cached
        settings, run uvicorn.
     """
@@ -110,6 +111,7 @@ def main(argv: list[str] | None = None) -> None:
 
     os.environ["DATABASE_URL"] = url.render_as_string(hide_password=False)  # 步骤 3 / Step 3
     os.environ["OPENAI_API_KEY"] = ""  # 环境变量优先于 .env → 不创建模型 / env beats .env → no model
+    os.environ["NEWS_MODE"] = "demo"  # 集成测试只用演示数据（4b-2）/ integration runs stay on demo data
     get_settings.cache_clear()
     uvicorn.run("app.main:app", host=args.host, port=args.port)
 

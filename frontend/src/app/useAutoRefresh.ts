@@ -19,15 +19,15 @@ import { THEME_TICK_MS, useMinuteClock } from './useTheme'
 
 /**
  * 自动更新 / Auto refresh.
- * 输出 / Output: { status, lastRunAt, now, onRefresh }。
+ * 输出 / Output: { status, lastRunAt, now, onRefresh, failureMessage }。
  * 步骤 / Steps
  * 1. 信息流首次加载后，本会话只判断一次：needsRefresh 为真就自动发起（StrictMode 下也只一次）。
  *    After the first feed load, decide once per session and start if needsRefresh is true.
  * 2. 发起：调用 startRefresh，成功后记录 runId（开始轮询），失败则标记失败。/ Start; record the run or failure.
  * 3. 轮询到结束状态：交给 refreshStore.completeRun 处理一次；手动更新且没有新内容时提示"已是最新"。
  *    When the run ends, hand it to completeRun once; manual runs with no news show "up to date".
- * 4. 汇总页眉状态：进行中 / 失败 / 空闲，时间优先用最近一次成功的完成时间。
- *    Summarize header status; prefer the latest success time.
+ * 4. 汇总页眉状态：进行中 / 失败 / 空闲，时间优先用最近一次成功的完成时间；失败时带上原因（4b-2）。
+ *    Summarize header status; prefer the latest success time; include the failure reason (4b-2).
  */
 export function useAutoRefresh(): RefreshStatusProps {
   const feed = useFeed()
@@ -35,6 +35,7 @@ export function useAutoRefresh(): RefreshStatusProps {
   const activeRunId = useRefreshStore((state) => state.activeRunId)
   const latestRunAt = useRefreshStore((state) => state.latestRunAt)
   const lastRunFailed = useRefreshStore((state) => state.lastRunFailed)
+  const lastFailureMessage = useRefreshStore((state) => state.lastFailureMessage)
   const refreshRun = useRefreshRun(activeRunId)
   const minute = useMinuteClock()
   const { mutate: mutateStart, isPending: startPending } = startRefresh
@@ -43,7 +44,7 @@ export function useAutoRefresh(): RefreshStatusProps {
     (manual: boolean) => {
       mutateStart(manual ? 'manual' : 'auto', {
         onSuccess: (run) => refreshStore.getState().beginRun(run.id, manual), // 步骤 2 / Step 2
-        onError: () => refreshStore.getState().markStartFailed(),
+        onError: (error) => refreshStore.getState().markStartFailed(error instanceof Error ? error.message : null),
       })
     },
     [mutateStart],
@@ -75,5 +76,6 @@ export function useAutoRefresh(): RefreshStatusProps {
     onRefresh: () => {
       if (!running) beginRefresh(true)
     },
+    failureMessage: status === 'failed' ? lastFailureMessage : null,
   }
 }

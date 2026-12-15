@@ -10,12 +10,15 @@ Freshness rule (same as the frontend lib/freshness.ts): within the last 24h, inc
 - is_within_24h(published_at, now)：单条判断。/ single check.
 - feed_window(now)：(now − 24h, now + 5min)，供 SQL 过滤使用，与 is_within_24h 含义相同。
   The SQL filter bounds, equivalent to is_within_24h.
+- CURATED_WINDOW、curated_since(now)：精选文章在信息流中只显示最近 14 天（4b-2；收藏夹不受影响）。
+  Long reads stay in the feed for 14 days (4b-2; saved items are unaffected).
 """
 
 from datetime import datetime, timedelta
 
 FRESHNESS_WINDOW = timedelta(hours=24)
 FUTURE_TOLERANCE = timedelta(minutes=5)
+CURATED_WINDOW = timedelta(days=14)
 
 
 def is_within_24h(published_at: datetime, now: datetime) -> bool:
@@ -35,3 +38,8 @@ def feed_window(now: datetime) -> tuple[datetime, datetime]:
     输出 / Output: (最早发布时间, 最晚发布时间)，两端都包含。/ inclusive bounds.
     """
     return now - FRESHNESS_WINDOW, now + FUTURE_TOLERANCE
+
+
+def curated_since(now: datetime) -> datetime:
+    """精选文章最早发布时间（含）/ Earliest publish time for long reads in the feed: now − 14 days, inclusive."""
+    return now - CURATED_WINDOW

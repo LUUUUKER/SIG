@@ -2,6 +2,8 @@
 概览 / Overview
 ---------------
 领域与信息流接口测试 A1–A4。/ Domain and feed API tests A1–A4.
+A9（4b-2）：精选文章只显示最近 14 天（14 天整仍在、15 天不在）；真实模式下信息流与头版不含演示文章、对话的信息流材料
+也不含，已收藏的演示文章仍在收藏夹里。/ 14-day long-read window; live mode hides demo articles outside saved items.
 """
 
 from datetime import datetime, timedelta
@@ -10,8 +12,11 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.config import is_demo_mode
 from app.demo.demo_content import DEFAULT_DOMAINS
-from app.models import Domain, RefreshRun
+from app.models import Article, Collection, CollectionItem, Domain, RefreshRun
+from app.schemas.chat import ContextRefIn
+from app.services.chat_context import build_chat_context
 from tests.api.conftest import FIXED_NOW
 from tests.db.factories import make_article
 
@@ -97,3 +102,32 @@ def test_feed_window_boundaries(client: TestClient, seeded_session: Session) -> 
 
     assert {"edge-24h", "future-5m"} <= ids
     assert not {"past-24h", "future-6m"} & ids
+
+
+def test_curated_window_and_live_mode_hide_old_and_demo_articles(client: TestClient, seeded_session: Session) -> None:
+    """A9"""
+    ai = seeded_session.scalar(select(Domain).where(Domain.slug == "ai"))
+    for article_id, age in {"curated-13d": 13, "curated-14d": 14, "curated-15d": 15}.items():
+        make_article(seeded_session, ai, article_id, content_type="curated", published_at=FIXED_NOW - timedelta(days=age))
+    make_article(seeded_session, ai, "real-news", published_at=FIXED_NOW - timedelta(hours=1))
+    demo_article = seeded_session.scalars(select(Article).where(Article.is_demo.is_(True)).order_by(Article.id)).first()
+    system = seeded_session.scalars(select(Collection).where(Collection.is_system.is_(True))).one()
+    if seeded_session.get(CollectionItem, (system.id, demo_article.id)) is None:  # type: ignore[union-attr]
+        seeded_session.add(CollectionItem(collection_id=system.id, article_id=demo_article.id))  # type: ignore[union-attr]
+        seeded_session.flush()
+
+    demo_feed = client.get("/api/feed").json()
+    demo_ids = {article["id"] for article in demo_feed["articles"]}
+    assert {"curated-13d", "curated-14d", "real-news"} <= demo_ids and "curated-15d" not in demo_ids
+    assert any(article["isDemo"] for article in demo_feed["articles"])
+
+    client.app.dependency_overrides[is_demo_mode] = lambda: False  # type: ignore[attr-defined]
+    live_feed = client.get("/api/feed").json()
+    assert {article["id"] for article in live_feed["articles"]} == {"curated-13d", "curated-14d", "real-news"}
+    assert all(not article["isDemo"] for article in live_feed["headlines"])
+    saved_ids = {item["article"]["id"] for item in client.get(f"/api/collections/{system.id}/items").json()}
+    assert demo_article.id in saved_ids  # type: ignore[union-attr]
+
+    context_ref = ContextRefIn.model_validate({"kind": "feed", "label": "为你精选"})
+    live_context = build_chat_context(seeded_session, context_ref, FIXED_NOW, include_demo=False)
+    assert {material.article_id for material in live_context.materials} == {"curated-13d", "curated-14d", "real-news"}

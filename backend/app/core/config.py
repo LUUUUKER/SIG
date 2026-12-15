@@ -8,18 +8,23 @@ validate them in one place, and fail fast at startup when a required value is mi
 包含 / Contents
 - REPO_ROOT_ENV_FILE：仓库根目录 .env 的绝对路径（与运行目录无关）。/ absolute path of the repo-root .env.
 - Settings：配置模型（数据库连接串、测试库与 e2e 库连接串、连接超时、演示更新耗时；3a 起含大模型配置；
-  4b-1 起含筛选 / 撰写模型与筛选门槛）。
+  4b-1 起含筛选 / 撰写模型与筛选门槛；4b-2 起含演示 / 真实模式）。
   Settings: configuration model (database URLs, connect timeout, demo delay; LLM settings from 3a; pipeline
   models and the filter threshold from 4b-1).
+- NewsMode：demo（演示）/ live（真实）。/ demo or live.
+- is_demo_mode()：当前是否为演示模式（4b-2；路由依赖，测试可替换）。/ whether demo mode is on (4b-2).
 - get_settings()：读取并缓存一份 Settings，整个进程共用。
   get_settings(): build and cache a single Settings instance for the process.
 """
 
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
 from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+NewsMode = Literal["demo", "live"]
 
 # backend/app/core/config.py → parents[3] 是仓库根目录 / parents[3] is the repo root.
 REPO_ROOT_ENV_FILE = Path(__file__).resolve().parents[3] / ".env"
@@ -50,6 +55,8 @@ class Settings(BaseSettings):
     - openai_filter_model、openai_writer_model：可选（4b-1）。新闻筛选、撰写用的模型；不填时用 openai_model。
       Optional models for news filtering and writing; fall back to openai_model.
     - news_min_importance：筛选门槛，重要度（0–10）低于它的不发布，默认 5。/ Filter threshold, default 5.
+    - news_mode：demo（默认）或 live（4b-2）。demo：更新按钮造演示文章、信息流含演示文章；live：更新按钮抓取 RSS
+      并由 AI 处理、信息流不含演示文章（收藏夹里仍保留）。/ demo (default) or live: what refresh does and the feed shows.
 
     读取顺序 / Precedence: 环境变量 > 仓库根目录 .env（文件不存在时忽略）。
     Environment variables win over the repo-root .env (ignored when missing).
@@ -69,6 +76,7 @@ class Settings(BaseSettings):
     openai_filter_model: str | None = None
     openai_writer_model: str | None = None
     news_min_importance: int = Field(default=5, ge=0, le=10)
+    news_mode: NewsMode = "demo"
 
 
 @lru_cache
@@ -82,3 +90,12 @@ def get_settings() -> Settings:
                    pydantic.ValidationError when DATABASE_URL is missing.
     """
     return Settings()
+
+
+def is_demo_mode() -> bool:
+    """
+    是否为演示模式 / Whether demo mode is on (4b-2).
+    输出 / Output: NEWS_MODE 为 demo → True。信息流与对话据此决定是否包含演示文章；作为路由依赖，测试可替换。
+                   True when NEWS_MODE is demo; a route dependency that tests can override.
+    """
+    return get_settings().news_mode == "demo"

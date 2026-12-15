@@ -15,8 +15,8 @@ parses [n] citations. Model failures become 503 errors, never a silent demo repl
 - ChatReplyResult：content、is_demo、citations、uses_demo_content、proposal（3c-1）。/ the reply.
 - DEMO_MANAGEMENT_NOTE、PROPOSAL_DEFAULT_TEXT、PROPOSAL_REJECTED_TEXT：演示回复的管理说明与确认卡的默认文字。
 - ChatResponder（Protocol）：reply(request, session, now)。
-- DemoChatResponder、LLMChatResponder(provider)。
-- get_chat_responder()：路由依赖，按是否配置模型选择。/ route dependency.
+- DemoChatResponder、LLMChatResponder(provider, include_demo=True)（4b-2：真实模式下信息流材料不含演示文章）。
+- get_chat_responder()：路由依赖，按是否配置模型选择；include_demo 取自 is_demo_mode()。/ route dependency.
 """
 
 from dataclasses import dataclass, field
@@ -25,6 +25,7 @@ from typing import Protocol
 
 from sqlalchemy.orm import Session
 
+from app.core.config import is_demo_mode
 from app.core.errors import ModelUnavailableError
 from app.llm.factory import get_llm_provider
 from app.llm.provider import LLMError, LLMProvider
@@ -73,8 +74,9 @@ class DemoChatResponder:
 class LLMChatResponder:
     """模型回复 / LLM-backed responder."""
 
-    def __init__(self, provider: LLMProvider) -> None:
+    def __init__(self, provider: LLMProvider, include_demo: bool = True) -> None:
         self.provider = provider
+        self.include_demo = include_demo
 
     def reply(self, request: ChatRequestIn, session: Session, now: datetime) -> ChatReplyResult:
         """
@@ -89,7 +91,7 @@ class LLMChatResponder:
         4. 解析引用。/ Extract citations.
         5. 工具调用 → 确认卡（用户亲自写的文字用于核对网址）；正文为空时用默认文字。/ Tool calls → card.
         """
-        context = build_chat_context(session, request.context_ref, now)  # 步骤 1 / Step 1
+        context = build_chat_context(session, request.context_ref, now, self.include_demo)  # 步骤 1 / Step 1
         snapshot = build_management_snapshot(session)
         llm_request = build_llm_request(request, context, now, snapshot)  # 步骤 2 / Step 2
         try:
@@ -113,4 +115,4 @@ class LLMChatResponder:
 def get_chat_responder() -> ChatResponder:
     """当前回复器 / The responder in use: LLM when configured, otherwise the demo."""
     provider = get_llm_provider()
-    return DemoChatResponder() if provider is None else LLMChatResponder(provider)
+    return DemoChatResponder() if provider is None else LLMChatResponder(provider, include_demo=is_demo_mode())

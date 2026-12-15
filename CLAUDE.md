@@ -69,6 +69,7 @@ cd backend && uv run python -m app.scripts.seed_demo      # 写入演示数据�
 cd backend && uv run python -m app.scripts.llm_usage      # 大模型月度用量（--month YYYY-MM）
 cd backend && uv run python -m app.scripts.fetch_sources   # 抓取一次 RSS（add_starter_sources 添加推荐源）
 cd backend && uv run python -m app.scripts.run_pipeline --limit 10 --dry-run   # AI 筛选与撰写（花钱；去掉 --dry-run 才写入）
+cd backend && uv run python -m app.scripts.clear_demo      # 切到 NEWS_MODE=live 后清理演示数据（预览；--apply 执行）
 cd backend && uv run uvicorn app.main:app --reload --port 8001   # 后端 :8001
 cd backend && uv run pytest                               # 后端测试（需要 db 在运行）
 cd frontend && pnpm dev | pnpm test | pnpm test:e2e | pnpm test:integration   # 前端（dev 连后端；integration 需 db）

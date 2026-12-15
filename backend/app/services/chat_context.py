@@ -13,7 +13,8 @@ for the events page.
 包含 / Contents
 - ChatMaterial：一篇材料（编号、文章信息、是否演示）。/ one numbered article.
 - ChatContext：页面类型、页面名称、材料、补充说明；uses_demo_content。/ the assembled context.
-- build_chat_context(session, context_ref, now)：入口。/ entry point.
+- build_chat_context(session, context_ref, now, include_demo=True)：入口（4b-2：信息流材料与信息流页一致，
+  真实模式不含演示文章）。/ entry point; feed materials follow the feed's demo rule (4b-2).
 - 内部 / Internal: to_material(...)、truncate(...)、feed_materials(...)、article_materials(...)。
 """
 
@@ -26,7 +27,7 @@ from app.models import Article
 from app.repositories import analyses as analyses_repo
 from app.repositories import articles as articles_repo
 from app.schemas.chat import ContextRefIn
-from app.services.freshness import feed_window
+from app.services.freshness import curated_since, feed_window
 
 FEED_MATERIAL_LIMIT = 20
 CLUSTER_SIBLING_LIMIT = 3
@@ -96,13 +97,16 @@ def to_material(index: int, article: Article, *, full: bool, analysis: str | Non
     )
 
 
-def feed_materials(session: Session, now: datetime) -> list[ChatMaterial]:
+def feed_materials(session: Session, now: datetime, include_demo: bool) -> list[ChatMaterial]:
     """
     信息流材料 / Feed materials.
-    步骤 / Steps: 1. 取信息流候选（24h 窗口、精选不限、排除归档领域）。2. 按重要度、再按发布时间倒序。3. 取前 20 篇。
+    步骤 / Steps: 1. 取信息流候选（与信息流页相同：24h 窗口、精选 14 天、排除归档领域、按 include_demo 含或不含演示文章）。
+    2. 按重要度、再按发布时间倒序。3. 取前 20 篇。
     """
     window_start, window_end = feed_window(now)
-    candidates = articles_repo.list_feed_candidates(session, window_start, window_end)  # 步骤 1 / Step 1
+    candidates = articles_repo.list_feed_candidates(  # 步骤 1 / Step 1
+        session, window_start, window_end, curated_since(now), include_demo
+    )
     ranked = sorted(candidates, key=lambda article: (-article.importance_score, -article.published_at.timestamp()))  # 步骤 2
     return [to_material(position, article, full=False) for position, article in enumerate(ranked[:FEED_MATERIAL_LIMIT], 1)]  # 步骤 3
 
@@ -122,10 +126,12 @@ def article_materials(session: Session, article: Article) -> list[ChatMaterial]:
     return materials
 
 
-def build_chat_context(session: Session, context_ref: ContextRefIn, now: datetime) -> ChatContext:
+def build_chat_context(
+    session: Session, context_ref: ContextRefIn, now: datetime, include_demo: bool = True
+) -> ChatContext:
     """
     组装对话上下文 / Build the chat context.
-    输入 / Input: session、context_ref（用户发送时所在的页面）、now。
+    输入 / Input: session、context_ref（用户发送时所在的页面）、now、include_demo（4b-2：信息流材料是否含演示文章）。
     输出 / Output: ChatContext。
     步骤 / Steps
     1. 活动页 → 无材料 + 活动说明。/ Events page: no materials, a note.
@@ -140,6 +146,9 @@ def build_chat_context(session: Session, context_ref: ContextRefIn, now: datetim
         if article is not None:
             return ChatContext(kind="article", label=context_ref.label, materials=article_materials(session, article))  # 步骤 2
         return ChatContext(  # 步骤 3 / Step 3
-            kind="article", label=context_ref.label, materials=feed_materials(session, now), note=ARTICLE_UNAVAILABLE_NOTE
+            kind="article",
+            label=context_ref.label,
+            materials=feed_materials(session, now, include_demo),
+            note=ARTICLE_UNAVAILABLE_NOTE,
         )
-    return ChatContext(kind="feed", label=context_ref.label, materials=feed_materials(session, now))  # 步骤 4 / Step 4
+    return ChatContext(kind="feed", label=context_ref.label, materials=feed_materials(session, now, include_demo))  # 步骤 4

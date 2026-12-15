@@ -8,9 +8,10 @@ query, and repair interrupted runs on startup. The background task runs after th
 request's session is already closed, so it opens its own through session_scope.
 
 包含 / Contents
-- Collector（Protocol）：collect(session, now) → 新增条数。阶段 2 为 DemoCollector，阶段 4 换真实采集。
+- Collector（Protocol）：collect(session, now) → 新增条数。演示模式为 DemoCollector；真实模式为 LiveCollector（4b-2）。
 - SessionScope：返回"可用 with 的 Session"的工厂。/ factory returning a Session usable with `with`.
 - get_collector()、get_session_scope()：路由依赖（测试可替换）。/ route dependencies, overridable.
+- LIVE_MODE_NEEDS_MODEL_MESSAGE：真实模式但没配置模型时的说明（503）。/ live mode without a model (503).
 - start_refresh(session, trigger, now)：返回 (记录, 是否新建)。/ returns (run, created).
 - run_refresh(run_id, session_scope, collector, clock)：后台执行一次更新。/ execute one run.
 - get_refresh_run(session, run_id)：不存在抛 NotFoundError。
@@ -29,14 +30,19 @@ from sqlalchemy.orm import Session
 
 from app.core.clock import Clock
 from app.core.config import get_settings
-from app.core.errors import NotFoundError
+from app.core.errors import ModelUnavailableError, NotFoundError
 from app.db.session import get_session_factory
 from app.demo.collector import DemoCollector
+from app.llm.factory import build_llm_provider
 from app.models import RefreshRun
 from app.repositories import refresh_runs as refresh_runs_repo
+from app.services.live_collector import LiveCollector
 
 INTERRUPTED_MESSAGE = "服务重启中断，请重新发起更新"
 MAX_ERROR_MESSAGE_LENGTH = 500
+LIVE_MODE_NEEDS_MODEL_MESSAGE = (
+    "真实模式需要配置模型：请在仓库根目录 .env 中填写 OPENAI_API_KEY 与 OPENAI_MODEL，或把 NEWS_MODE 改回 demo"
+)
 
 SessionScope = Callable[[], AbstractContextManager[Session]]
 
@@ -46,8 +52,21 @@ class Collector(Protocol):
 
 
 def get_collector() -> Collector:
-    """当前采集器（阶段 2 为演示采集器）/ The collector in use (demo in phase 2)."""
-    return DemoCollector(delay_seconds=get_settings().demo_refresh_delay_seconds)
+    """
+    当前采集器 / The collector in use.
+    输出 / Output: 演示模式 → DemoCollector；真实模式 → LiveCollector（筛选、撰写模型按用途构建，4b-2）。
+    异常 / Raises: 真实模式但筛选或撰写模型没配置 → ModelUnavailableError（503，details 为 not_configured），
+                   不会退回演示采集器，避免把演示内容当成真实新闻。/ never falls back to the demo collector.
+    步骤 / Steps: 1. 演示模式 → 演示采集器。2. 构建两个模型，缺一个就报错。3. 返回真实采集器。
+    """
+    settings = get_settings()
+    if settings.news_mode == "demo":  # 步骤 1 / Step 1
+        return DemoCollector(delay_seconds=settings.demo_refresh_delay_seconds)
+    filter_provider = build_llm_provider(settings, "filter")  # 步骤 2 / Step 2
+    writer_provider = build_llm_provider(settings, "writer")
+    if filter_provider is None or writer_provider is None:
+        raise ModelUnavailableError(LIVE_MODE_NEEDS_MODEL_MESSAGE, details=[{"kind": "not_configured"}])
+    return LiveCollector(filter_provider, writer_provider, settings.news_min_importance)  # 步骤 3 / Step 3
 
 
 def get_session_scope() -> SessionScope:

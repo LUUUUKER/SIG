@@ -2,7 +2,7 @@
 
 > 维护规则：前端任何文件的新增、删除、改名，以及调用链、状态、已定规则的变化，都要**在同一次改动里**更新本文件。状态列必须如实标注：✅ 已实现 ／ 📝 计划中。
 >
-> 最近更新：2026-09-29 · 阶段 0 完成（F1、F2 通过）；阶段 1a 完成（L1–L23、S1–S19 通过）；阶段 1b 完成（样式、外壳、页眉、左栏、助手面板；H5、H7、C1–C9、C15、C16、F1、F2 通过），并修复首屏主题闪烁（L24、V13 通过）；阶段 1c 完成（完整页面与数据接入；H1–H4、H6、H8、H9、C10–C14、P1–P8 通过，共 87 个单元测试 + F2、V13）；阶段 1d 完成（V1–V12 在 5 种尺寸下通过：45 通过、17 按尺寸跳过；修复轮播程序滚动被中途同步打断、活动表单 751–950px 横向溢出）。**阶段 1 全部完成。** 2026-12-02 · 阶段 2d-1 代码完成（类型对齐后端、领域改由 API 提供、网址用 slug 与类型代码、收藏改走系统文件夹"稍后阅读"；仍只用演示数据），受影响测试按新约定修改并全部通过（89 个单元测试；e2e 45 通过、17 按尺寸跳过）。2026-12-03 · 阶段 2d-2 代码完成：`httpApi` 接入真实后端，`VITE_SIG_API` 切换（`pnpm dev` 默认 http，测试默认 mock）；演示数据 e2e 改到 5175；新增集成 e2e（5174 + 后端 8002 + 库 `sig_e2e`）；全部通过：单元 114（新增 HA 25 个）、演示数据 e2e 45 通过 / 17 跳过、集成 IN1–IN7 7/7。2026-12-03 · 阶段 2e-1 代码完成：管理页 `/manage`（领域管理：表格、↑↓ 排序、新建 / 行下编辑、归档可撤销、已归档可恢复；信息源子页为 2e-2 占位）；全部通过：单元 130（新增 16）、演示数据 e2e 45 通过 / 17 跳过（含 /manage/domains）、集成 IN1–IN8 8/8。2026-12-03 · 阶段 2e-2 代码完成：信息源管理 `/manage/sources`（表格、新建 / 行下编辑、标签勾选、启用开关即时保存、两步删除、无标签提示）；新增测试 L27–L29、S22–S23、HA1 +4、M5–M8、IN9，P9 与视觉路由同步修改；全部通过：单元 143（新增 13）、演示数据 e2e 45 通过 / 17 跳过（含 /manage/sources）、集成 IN1–IN9 9/9。2026-12-03 · 阶段 2f 代码完成：收藏夹界面——左栏"稍后阅读"改名"收藏"，`/saved`（系统文件夹"稍后阅读"）与 `/saved/:folderId`、文件夹标签带篇数、新建 / 编辑 / 两步删除文件夹、卡片"收藏到…"弹窗（勾选多个文件夹、当场新建、一次保存）、备注、自建文件夹"移出"带撤销；新增通用 `Dialog`；新增测试 L30–L31、S24–S26、HA1 +7、C17、CP1–CP2、SV1–SV4、V14、IN10，C5、C10、HA2、P5、V7、IN4 同步修改；全部通过：单元 162（新增 19）、演示数据 e2e 50 通过 / 17 跳过（新增 V14）、集成 IN1–IN10 10/10。2026-12-03 · 阶段 3b 代码完成（全部通过：单元 166（新增 4）、演示数据 e2e 50 通过 / 17 跳过、集成 IN1–IN10 10/10；后端 87）：sig 对话接真实模型（后端未配置 key 时仍为演示回复）——发送时附最近 10 条历史（跳过演示回复，重试沿用同一份）、回复下方列出引用（站内文章 + 原文 ↗）与"基于演示数据"提示、面板底部说明改为"sig 的回答由 AI 生成，可能有误，请点开原文核对"；新增 L32、S27–S28、C18，S5、S9、C8、C16、HA1 同步修改。2026-12-03 · 阶段 3c-1（后端）只改了 mockApi 的演示回复文字（加对话管理说明），确认卡界面在 3c-2。2026-12-06 · 阶段 3c-2 代码完成（全部通过：单元 179（新增 13）、演示数据 e2e 50 通过 / 17 跳过、集成 IN1–IN10 10/10）：确认卡界面——sig 提出修改时在回复下方列出，点「确认执行」由前端逐项执行并显示 ✓ / ✗，点「取消」不做修改；新增 L33、S29、C19–C20，S5 同步修改。2026-12-07 · 阶段 4a（后端抓取 RSS）前端只改超时：聊天与深度分析等 75 秒，其他仍 20 秒；新增 HA5；全部通过：单元 180、演示数据 e2e 50 通过 / 17 跳过、集成 10/10。
+> 最近更新：2026-09-29 · 阶段 0 完成（F1、F2 通过）；阶段 1a 完成（L1–L23、S1–S19 通过）；阶段 1b 完成（样式、外壳、页眉、左栏、助手面板；H5、H7、C1–C9、C15、C16、F1、F2 通过），并修复首屏主题闪烁（L24、V13 通过）；阶段 1c 完成（完整页面与数据接入；H1–H4、H6、H8、H9、C10–C14、P1–P8 通过，共 87 个单元测试 + F2、V13）；阶段 1d 完成（V1–V12 在 5 种尺寸下通过：45 通过、17 按尺寸跳过；修复轮播程序滚动被中途同步打断、活动表单 751–950px 横向溢出）。**阶段 1 全部完成。** 2026-12-02 · 阶段 2d-1 代码完成（类型对齐后端、领域改由 API 提供、网址用 slug 与类型代码、收藏改走系统文件夹"稍后阅读"；仍只用演示数据），受影响测试按新约定修改并全部通过（89 个单元测试；e2e 45 通过、17 按尺寸跳过）。2026-12-03 · 阶段 2d-2 代码完成：`httpApi` 接入真实后端，`VITE_SIG_API` 切换（`pnpm dev` 默认 http，测试默认 mock）；演示数据 e2e 改到 5175；新增集成 e2e（5174 + 后端 8002 + 库 `sig_e2e`）；全部通过：单元 114（新增 HA 25 个）、演示数据 e2e 45 通过 / 17 跳过、集成 IN1–IN7 7/7。2026-12-03 · 阶段 2e-1 代码完成：管理页 `/manage`（领域管理：表格、↑↓ 排序、新建 / 行下编辑、归档可撤销、已归档可恢复；信息源子页为 2e-2 占位）；全部通过：单元 130（新增 16）、演示数据 e2e 45 通过 / 17 跳过（含 /manage/domains）、集成 IN1–IN8 8/8。2026-12-03 · 阶段 2e-2 代码完成：信息源管理 `/manage/sources`（表格、新建 / 行下编辑、标签勾选、启用开关即时保存、两步删除、无标签提示）；新增测试 L27–L29、S22–S23、HA1 +4、M5–M8、IN9，P9 与视觉路由同步修改；全部通过：单元 143（新增 13）、演示数据 e2e 45 通过 / 17 跳过（含 /manage/sources）、集成 IN1–IN9 9/9。2026-12-03 · 阶段 2f 代码完成：收藏夹界面——左栏"稍后阅读"改名"收藏"，`/saved`（系统文件夹"稍后阅读"）与 `/saved/:folderId`、文件夹标签带篇数、新建 / 编辑 / 两步删除文件夹、卡片"收藏到…"弹窗（勾选多个文件夹、当场新建、一次保存）、备注、自建文件夹"移出"带撤销；新增通用 `Dialog`；新增测试 L30–L31、S24–S26、HA1 +7、C17、CP1–CP2、SV1–SV4、V14、IN10，C5、C10、HA2、P5、V7、IN4 同步修改；全部通过：单元 162（新增 19）、演示数据 e2e 50 通过 / 17 跳过（新增 V14）、集成 IN1–IN10 10/10。2026-12-03 · 阶段 3b 代码完成（全部通过：单元 166（新增 4）、演示数据 e2e 50 通过 / 17 跳过、集成 IN1–IN10 10/10；后端 87）：sig 对话接真实模型（后端未配置 key 时仍为演示回复）——发送时附最近 10 条历史（跳过演示回复，重试沿用同一份）、回复下方列出引用（站内文章 + 原文 ↗）与"基于演示数据"提示、面板底部说明改为"sig 的回答由 AI 生成，可能有误，请点开原文核对"；新增 L32、S27–S28、C18，S5、S9、C8、C16、HA1 同步修改。2026-12-03 · 阶段 3c-1（后端）只改了 mockApi 的演示回复文字（加对话管理说明），确认卡界面在 3c-2。2026-12-06 · 阶段 3c-2 代码完成（全部通过：单元 179（新增 13）、演示数据 e2e 50 通过 / 17 跳过、集成 IN1–IN10 10/10）：确认卡界面——sig 提出修改时在回复下方列出，点「确认执行」由前端逐项执行并显示 ✓ / ✗，点「取消」不做修改；新增 L33、S29、C19–C20，S5 同步修改。2026-12-07 · 阶段 4a（后端抓取 RSS）前端只改超时：聊天与深度分析等 75 秒，其他仍 20 秒；新增 HA5；全部通过：单元 180、演示数据 e2e 50 通过 / 17 跳过、集成 10/10。2026-12-14 · 阶段 4b-2（真实模式）前端只改失败提示：页眉"更新失败 · 重试"悬停显示原因（`refreshStore.lastFailureMessage`）；C4 扩展、新增 S30。单元 181 通过、集成 10/10；演示数据 e2e 全量并行时 V2、V11 在 `networkidle` 超时（9–10 个），单独跑全部通过，改动前的代码（HEAD 9d9cf98）同样失败——属已有问题，待查。
 
 ## 1. 概览
 
@@ -96,7 +96,7 @@ frontend/
 | `app/useMediaQuery.ts` | ✅ | `useMediaQuery(query)`（useSyncExternalStore 订阅 matchMedia）、`DESKTOP_QUERY = (min-width: 951px)` |
 | `app/useTheme.ts` | ✅ | `resolveTheme(mode, now)`、`useMinuteClock()`（每分钟变化一次的分钟序号）、`useTheme()`：写入 `<html data-theme>` |
 | `app/useVisitTracker.ts` | ✅ | 启动时调用 `uiStore.recordVisit()`；该动作每个会话只生效一次，StrictMode 重复执行也安全 |
-| `app/useAutoRefresh.ts` | ✅ | 返回 RefreshStatus 的 props。信息流首次加载后本会话只判断一次（`refreshStore.autoRefreshAttempted`，StrictMode 安全）：`needsRefresh(lastRunAt, now, 8h)` 为真则发起；轮询到结束交给 `refreshStore.completeRun`；手动更新且无新内容提示"已是最新内容"；时间优先用最近一次成功的完成时间，`now` 来自分钟时钟 |
+| `app/useAutoRefresh.ts` | ✅ | 返回 RefreshStatus 的 props。信息流首次加载后本会话只判断一次（`refreshStore.autoRefreshAttempted`，StrictMode 安全）：`needsRefresh(lastRunAt, now, 8h)` 为真则发起；轮询到结束交给 `refreshStore.completeRun`；手动更新且无新内容提示"已是最新内容"；时间优先用最近一次成功的完成时间，`now` 来自分钟时钟。4b-2：发起失败时 `markStartFailed(error.message)`，失败状态下额外返回 `failureMessage` |
 
 ### 4.2 样式 `styles/`
 
@@ -152,7 +152,7 @@ frontend/
 | `uiStore.ts` | ✅ | `themeMode`、`chatOpen`、`readingContext`（默认"为你精选 · 最近 24 小时"）、`previousVisitAt`、`lastVisitAt`、`visitRecorded`（1b 新增：本会话是否已记录访问，不持久化，使 `recordVisit` 只生效一次）、`seenClusters`、`activityDraft`、`submittedActivityQuery`、`activityCategory`；动作 `setThemeMode`、`setChatOpen`、`toggleChat`、`setReadingContext`、`recordVisit`、`markClusterSeen`、`updateActivityDraft`、`submitActivityQuery`、`setActivityCategory`。持久化键 `sig-ui`，只存 `themeMode`、`lastVisitAt`、`seenClusters` |
 | `chatSessionStore.ts` | ✅ | `sessions`（LRU 上限 10）、`activeSessionId`（null = 新对话空白页）、`draft`（全局一份，不持久化）；每会话 `status`（idle / replying / error）、`errorMessage`、`pendingRequest`。动作 `setDraft`、`sendMessage(text, contextRef)`、`retry(sessionId)`、`startNewSession`、`switchSession`、`deleteSession`。3b：`pendingRequest` 带发送时冻结的 `history`（`buildChatHistory(当前会话已有消息)`），重试原样重发；回复的 `citations`、`usesDemoContent` 写进消息。工具 `makeSessionTitle`、`evictLeastRecentlyUsed`、`selectActiveSession`、`selectSessionsByRecent`。持久化键 `sig-chat-sessions`；刷新时仍在回复中的会话变为"回复被中断，可重试"。3c-2：带确认卡的回复存 `proposal` 与 `proposalState`（初始 pending）；动作 `updateProposalState(sessionId, messageId, change)`；选择器 `selectMessage`；刷新时仍在执行的卡变为 done，未完成的项为 `INTERRUPTED_ACTION_MESSAGE` |
 | `toastStore.ts` | ✅ | 同一时间一条提示（新提示替换旧提示并重置计时），6.5 秒自动消失；`showToast(message, undo?)`、`dismissToast`、`undoToast` |
-| `refreshStore.ts` | ✅ | 1c 新增，会话内状态、不持久化：`autoRefreshAttempted`、`activeRunId`、`activeRunIsManual`、`lastHandledRunId`、`latestRunAt`、`lastRunFailed`、`pendingNewArticleCount`；动作 `markAutoRefreshAttempted`、`beginRun`、`completeRun(run)`（同一个 run 只处理一次，成功累加待显示条数）、`markStartFailed`、`clearPending`。页眉与"有 N 条新内容"共享它 |
+| `refreshStore.ts` | ✅ | 1c 新增，会话内状态、不持久化：`autoRefreshAttempted`、`activeRunId`、`activeRunIsManual`、`lastHandledRunId`、`latestRunAt`、`lastRunFailed`、`pendingNewArticleCount`；动作 `markAutoRefreshAttempted`、`beginRun`、`completeRun(run)`（同一个 run 只处理一次，成功累加待显示条数）、`markStartFailed(message?)`、`clearPending`。页眉与"有 N 条新内容"共享它。4b-2：新增 `lastFailureMessage`——发起失败存错误说明，更新记录失败存 `run.errorMessage`，`beginRun` 与成功时清空 |
 
 ### 4.6 通用组件 `components/`
 
@@ -160,7 +160,7 @@ frontend/
 |---|---|---|
 | `Header/Header.tsx` + `Header.module.css` | ✅ | `Header({ refresh })`：SIG 链接（名称"SIG 首页"，指向 `/`，因此类型回到新闻）｜每日鼓励句 … RefreshStatus、ThemeToggle、头像（LK）、ChatToggle。≤950 页眉 sticky、隐藏更新文字只留图标；≤600 两行布局、隐藏头像 |
 | `Header/ThemeToggle.tsx` | ✅ | 浅 / 深 / 自动，内凹三段切换，`aria-pressed` 表示当前项 |
-| `Header/RefreshStatus.tsx` | ✅ | 纯展示：`status`（idle / running / failed）、`lastRunAt`、`now`、`onRefresh`；idle"更新于 X 前"或"尚未更新"，running"更新中…"且按钮禁用、图标旋转，failed"更新失败 · 重试" |
+| `Header/RefreshStatus.tsx` | ✅ | 纯展示：`status`（idle / running / failed）、`lastRunAt`、`now`、`onRefresh`；idle"更新于 X 前"或"尚未更新"，running"更新中…"且按钮禁用、图标旋转，failed"更新失败 · 重试"。4b-2：可选 `failureMessage`，失败时按钮 `title="更新失败：{原因}"`（悬停可见，例如真实模式缺模型、额度用完） |
 | `Header/ChatToggle.tsx` | ✅ | 唯一助手开关（`id="chat-toggle"`，`aria-controls="chat"`，`aria-expanded` 与面板一致，名称在"隐藏/显示 sig 助手"间切换）；导出 `CHAT_TOGGLE_ID`、`CHAT_PANEL_ID` |
 | `Sidebar/SidebarNav.tsx` + `.module.css` | ✅ | MY EDITION + DOMAINS 两个 `<nav>`（DOMAINS 上方分割线）；NavLink 自动加 `aria-current="page"`；DOMAINS 由 `useDomains` 提供（2d-1，`DomainLinks` 子组件：加载中"领域加载中…"，失败"领域加载失败 · 重试"）；领域链接用 slug 并保留当前 `?type=` 代码。≤600 横排可滑动，个人入口在前、竖线后接领域 |
 | `Sidebar/navLinks.ts` | ✅ | `PERSONAL_LINKS`（2f 把"稍后阅读"改名"收藏"，`/saved/*` 下保持高亮；2e-1 加"信息源与领域" `/manage`；SidebarNav 只对 `/` 用完全匹配，`/manage/*` 下该入口保持高亮）、`domainPath(domainSlug, contentType)` → `/domain/<slug>`，非默认类型加 `?type=<代码>`（从组件文件拆出，保证热更新可用） |
@@ -220,7 +220,7 @@ frontend/
 1. **启动**：`main` → `AppShell` → `useTheme`（主题）、`useVisitTracker`（访问时间）、`useAutoRefresh`（是否后台更新）。
 0. **数据来源**：`useApi()` → `ApiContext` 默认值 `api = selectApi(VITE_SIG_API)` → `'http'`：`httpApi.request` → `fetch('/api/...')` → Vite 代理 → 后端 :8001（出错 → `toApiError` → `NotFoundError` / `ApiError` → 页面的 `StatusView`）；其他：`mockApi`（测试、演示模式）。
 2. **首页**：`FeedPage` → `useFeed` → `useApi().getFeed` → `HeadlineCarousel`（头版）+ `ContentTypeTabs` + `ArticleList` → `ArticleCard[]`（每张用 `badgeFor` 算标记）+ `ActivityTeaser`。
-3. **自动更新**：`AppShell` → `useAutoRefresh` → 信息流加载后 `needsRefresh`（本会话一次）→ `useStartRefresh` → `api.startRefresh` → `refreshStore.beginRun` → `useRefreshRun` 每秒轮询 `api.getRefreshStatus` → 结束 → `refreshStore.completeRun` → 页眉 `RefreshStatus` 显示新时间；`FeedPage` 的 `NewContentBanner` 显示待显示条数 → 点击 → `clearPending` + 使 `queryKeys.feed` 失效 → 列表重新获取。
+3. **自动更新**：`AppShell` → `useAutoRefresh` → 信息流加载后 `needsRefresh`（本会话一次）→ `useStartRefresh` → `api.startRefresh` → `refreshStore.beginRun` → `useRefreshRun` 每秒轮询 `api.getRefreshStatus` → 结束 → `refreshStore.completeRun` → 页眉 `RefreshStatus` 显示新时间（失败时显示"更新失败 · 重试"，悬停看 `lastFailureMessage`，4b-2）；`FeedPage` 的 `NewContentBanner` 显示待显示条数 → 点击 → `clearPending` + 使 `queryKeys.feed` 失效 → 列表重新获取。
 4. **读文章**：`ArticleCard` 标题 → 路由 `/article/:id` → `ArticlePage` → `useArticle` + `AnalysisSection`（`useArticleAnalysis`）→ 设置阅读上下文 + `markClusterSeen`；返回 → `navigate(-1)` → `FeedPage` 的 `useScrollMemory` 在 POP 时恢复滚动。
 5. **收藏**：`ArticleCard` ◇ → `ArticleList` → `useSaveToggle.toggleSaved` →（系统文件夹未加载则提示稍后再试）→ `useToggleCollectionItem`（乐观更新该文件夹列表）→ `api.saveToCollection` / `api.removeFromCollection(系统文件夹 id, 文章 id)` → 成功提示 / 失败回滚 + 提示 → 重新获取该文件夹与文件夹列表。
    **收藏页（2f）**：`SavedPage` → `useCollections`（`api.listCollections`）→ 按 `:folderId` 找文件夹（无 → 系统文件夹；找不到 → 404）→ `FolderView` → `useCollectionItems(id)`（`api.listCollectionItems`）→ `ArticleList`（`renderExtra` → `SavedItemExtras`）。
@@ -330,7 +330,7 @@ frontend/
 | C1 | Header：品牌、鼓励句；无"每日一句"；开关 `aria-expanded` 与面板一致 | ✅ 2026-09-29 |
 | C2 | 品牌：在 `/domain/ai?type=curated` 点击 → `/`，类型为新闻 | ✅ 2026-12-02（2d-1 改写后重跑） |
 | C3 | ThemeToggle：三选项 `aria-pressed` 正确；点"深"切深色 | ✅ 2026-09-29 |
-| C4 | RefreshStatus：空闲 / 更新中（按钮禁用）/ 失败可重试 | ✅ 2026-09-29 |
+| C4 | RefreshStatus：空闲 / 更新中（按钮禁用）/ 失败可重试；4b-2：失败时悬停显示原因，没有原因时不加 title | ✅ 2026-12-14（4b-2 扩展） |
 | C5 | SidebarNav：MY EDITION、DOMAINS（来自 API，顺序与 mock 一致）；`aria-current` 高亮；领域链接为 `/domain/<slug>?type=<代码>`；无"你的关注" | ✅ 2026-12-02（2d-1 改写后重跑） |
 | C5b | SidebarNav：领域加载失败显示"领域加载失败"与重试按钮（2d-1 新增） | ✅ 2026-12-02 |
 | C6 | StatusView：加载 / 空 / 失败，重试调用回调 | ✅ 2026-09-29 |
@@ -487,6 +487,7 @@ frontend/
 |---|---|---|---|
 | L33 | `src/lib/proposalActions.test.ts` | 7 种操作各自只调用对应的一个接口方法、参数正确；接口错误原样抛出；不认识的操作抛"不支持的操作" | ✅ 2026-12-06 |
 | S29 | `src/state/chatSessionStore.test.ts` | 带确认卡的回复存为 pending，普通回复没有这两个字段；`updateProposalState` 只改指定的卡，会话不存在或没有卡时无效；执行到一半刷新 → done，未完成的项提示核对；待确认的卡刷新后保留 | ✅ 2026-12-06 |
+| S30 | `src/state/refreshStore.test.ts` | 发起失败带说明 → `lastFailureMessage` 为该说明；`beginRun` 清空；更新记录 failed → 存 `errorMessage`；之后成功 → 清空 | ✅ 2026-12-14 |
 | S5 | `src/services/mockApi.test.ts` | 同原有内容 + `proposal` 为 null | ✅ 2026-12-06 |
 | C19 | `src/features/chat/ProposalCard.test.tsx` | 列出 4 项说明，只有删除信息源标为不可恢复；被拦下的项单独列出原因；待确认有两个按钮。全部被拦下 → 没有状态与按钮 | ✅ 2026-12-06 |
 | C20 | 同上 | 确认：确认前不发请求；第一项未完成时显示"正在执行…（0/4）"、后面的未开始、按钮消失、焦点在状态文字；完成后"3 项成功，1 项失败"，失败项显示"已有同名的启用领域"，左栏少了体育、多了游戏。取消：不发请求、"已取消，没有做任何修改"、状态存进会话 | ✅ 2026-12-06 |

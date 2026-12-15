@@ -7,8 +7,9 @@ extra query per article (the N+1 problem).
 
 包含 / Contents
 - with_relations()：预加载选项。/ eager-loading options.
-- list_feed_candidates(session, window_start, window_end)：信息流候选——窗口内的新闻与名人动态 + 全部精选文章，
-  排除已归档领域，按发布时间倒序。/ feed candidates, newest first, archived domains excluded.
+- list_feed_candidates(session, window_start, window_end, curated_since, include_demo)：信息流候选——窗口内的新闻与
+  名人动态 + curated_since 之后的精选文章（4b-2 起不再是全部），排除已归档领域；include_demo=False 时不含演示文章
+  （4b-2），按发布时间倒序。/ feed candidates, newest first; long reads since curated_since; demo optional.
 - get(session, article_id)：按 ID 取文章（含关系），不存在返回 None。/ one article or None.
 - list_cluster_siblings(session, article, limit)：同一事件聚类中的其他文章（排除归档领域，最新在前；3b）。
   Other articles in the same event cluster, archived domains excluded, newest first (3b).
@@ -30,10 +31,17 @@ def with_relations() -> list[LoaderOption]:
     return [joinedload(Article.domain), joinedload(Article.event_cluster), selectinload(Article.sources)]
 
 
-def list_feed_candidates(session: Session, window_start: datetime, window_end: datetime) -> list[Article]:
+def list_feed_candidates(
+    session: Session,
+    window_start: datetime,
+    window_end: datetime,
+    curated_since: datetime,
+    include_demo: bool = True,
+) -> list[Article]:
     """
     信息流候选 / Feed candidates.
-    输入 / Input: window_start、window_end —— 新闻与名人动态的发布时间范围（含两端）。
+    输入 / Input: window_start、window_end —— 新闻与名人动态的发布时间范围（含两端）；curated_since —— 精选文章的
+                  最早发布时间（含，4b-2）；include_demo —— 是否包含演示文章（4b-2）。
     输出 / Output: 文章列表（发布时间倒序，同一时间按 ID 稳定排序）。/ newest first, stable by id.
     """
     time_bound = and_(
@@ -41,14 +49,17 @@ def list_feed_candidates(session: Session, window_start: datetime, window_end: d
         Article.published_at >= window_start,
         Article.published_at <= window_end,
     )
+    curated_bound = and_(Article.content_type == "curated", Article.published_at >= curated_since)
     statement = (
         select(Article)
         .join(Domain, Article.domain_id == Domain.id)
         .where(Domain.archived_at.is_(None))
-        .where(or_(Article.content_type == "curated", time_bound))
+        .where(or_(curated_bound, time_bound))
         .options(*with_relations())
         .order_by(Article.published_at.desc(), Article.id)
     )
+    if not include_demo:
+        statement = statement.where(Article.is_demo.is_(False))
     return list(session.scalars(statement).unique())
 
 

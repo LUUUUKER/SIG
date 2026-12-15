@@ -10,6 +10,7 @@ before the response is sent.
 包含 / Contents
 - get_db()：带 yield 的依赖，产出 Session 并在请求结束后关闭。/ yield dependency producing a Session.
 - DbSession、Now：在路由参数里直接使用的类型别名。/ annotated aliases for route parameters.
+- IncludeDemo：是否包含演示文章（= is_demo_mode()，4b-2）。/ whether demo articles are included (4b-2).
 """
 
 from collections.abc import Iterator
@@ -20,6 +21,7 @@ from fastapi import Depends
 from sqlalchemy.orm import Session
 
 from app.core.clock import get_now
+from app.core.config import is_demo_mode
 from app.db.session import get_session_factory
 
 
@@ -38,3 +40,4 @@ def get_db() -> Iterator[Session]:
 
 DbSession = Annotated[Session, Depends(get_db)]
 Now = Annotated[datetime, Depends(get_now)]
+IncludeDemo = Annotated[bool, Depends(is_demo_mode)]

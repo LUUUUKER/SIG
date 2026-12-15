@@ -1,6 +1,7 @@
 /**
  * 概览 / Overview
- * 页眉测试 C1–C4：页眉内容与助手开关一致性、品牌回首页并重置类型、主题切换、更新状态三种形态。
+ * 页眉测试 C1–C4：页眉内容与助手开关一致性、品牌回首页并重置类型、主题切换、更新状态三种形态
+ * （4b-2：失败时把原因作为悬停提示）。
  * Tests C1–C4: header content and toggle consistency, brand resets to home, theme toggle, refresh states.
  */
 import { cleanup, render, screen } from '@testing-library/react'
@@ -70,7 +71,7 @@ describe('ThemeToggle', () => {
 })
 
 describe('RefreshStatus', () => {
-  it('C4: renders idle, never-updated, running and failed states', async () => {
+  it('C4: renders idle, never-updated, running and failed states (with the reason as a tooltip)', async () => {
     const user = userEvent.setup()
     const onRefresh = vi.fn()
     const threeHoursAgo = new Date(NOW.getTime() - 3 * 3_600_000).toISOString()
@@ -92,5 +93,11 @@ describe('RefreshStatus', () => {
     rerender(<RefreshStatus status="failed" lastRunAt={threeHoursAgo} now={NOW} onRefresh={onRefresh} />)
     await user.click(screen.getByRole('button', { name: '更新失败 · 重试' }))
     expect(onRefresh).toHaveBeenCalledTimes(2)
+    expect(screen.getByRole('button', { name: '更新失败 · 重试' })).not.toHaveAttribute('title')
+
+    rerender(
+      <RefreshStatus status="failed" lastRunAt={threeHoursAgo} now={NOW} onRefresh={onRefresh} failureMessage="额度不足" />,
+    )
+    expect(screen.getByRole('button', { name: '更新失败 · 重试' })).toHaveAttribute('title', '更新失败：额度不足')
   })
 })
